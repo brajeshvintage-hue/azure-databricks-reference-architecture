@@ -1,0 +1,26 @@
+name: Static validation
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/validate_repo.py
+  terraform:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        root: [classic, uc, serverless]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.11.4'
+      - run: terraform -chdir=terraform/examples/${{ matrix.root }} init -backend=false
+      - run: terraform -chdir=terraform/examples/${{ matrix.root }} validate
+      - run: terraform -chdir=terraform/examples/${{ matrix.root }} fmt -check

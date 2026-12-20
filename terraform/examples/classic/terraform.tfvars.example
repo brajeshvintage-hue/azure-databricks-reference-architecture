@@ -1,0 +1,13 @@
+subscription_id         = "<subscription-id>"
+location                = "<supported-region>"
+prefix                  = "<workload-prefix>"
+spoke_cidr              = "<spoke-CIDR>"
+host_cidr               = "<host-CIDR>"
+container_cidr          = "<container-CIDR>"
+endpoint_cidr           = "<endpoint-CIDR>"
+hub_vnet_name           = "<existing-hub-vnet>"
+hub_resource_group      = "<existing-hub-resource-group>"
+firewall_private_ip     = "<firewall-private-IP>"
+storage_account_name    = "<unique-storage-name>"
+use_remote_gateway      = false
+create_access_connector = false
