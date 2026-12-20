@@ -1,5 +1,7 @@
 # 03 · Identity and authorization
 
+For the full V3 diagram walkthrough, see the [dedicated architecture chapter](../architectures/03-identity.md).
+
 ![Identity and authorization planes](../diagrams/03-identity.svg)
 
 [PNG](../diagrams/03-identity.png) · [Editable Draw.io](../diagrams/03-identity.drawio)

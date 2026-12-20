@@ -2,9 +2,30 @@
 
 Historical pattern for migration analysis, not recommended for new deployments.
 
-![Legacy classic compute](../diagrams/04a-legacy-classic.svg)
+![Legacy classic compute](../diagrams/04a-legacy-classic.png)
 
-[PNG](../diagrams/04a-legacy-classic.png) · [Editable Draw.io](../diagrams/04a-legacy-classic.drawio)
+[Vector SVG](../diagrams/04a-legacy-classic.svg) · [Editable Draw.io](../diagrams/04a-legacy-classic.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
+
+## Purpose and reading the diagram
+
+Explain an existing Hive-metastore and legacy Spark OAuth configuration so that an engineer can identify its authentication and network paths during migration to Unity Catalog. This is deliberately a historical architecture, not a recommended greenfield setup.
+
+| Diagram element | Role |
+|---|---|
+| Databricks-managed workspace UI/API | Users or schedulers submit commands and jobs to the control plane. Their access is separate from storage authorization. |
+| SCC relay | Cluster-initiated control channel to managed services. Back-end Private Link is illustrated; SCC and Private Link are different settings. |
+| Hive metastore | Resolves names, schema and table locations; it does not store data or mint the Azure OAuth token. |
+| Customer Azure workload and spoke | Dedicated VNet-injected host and container subnets. Driver coordinates execution; workers process data. |
+| Private endpoint subnet | UI/API inbound, optional classic back-end endpoint, and storage DFS/Blob endpoints. Different purposes even if placed in approved shared endpoint subnet. |
+| Service principal | Runtime application identity registered in Entra; obtains appropriate access token using approved client credentials. |
+| Key Vault | Protects the legacy secret. Integration and secret scope permissions must be established independently. |
+| ADLS Gen2 | Stores data files; evaluates storage network access and authorization. |
+
+### Trace the three distinct paths
+
+- **Workspace and orchestration:** approved client → private UI/API endpoint → managed workspace. Browser SSO may need separate regional browser authentication. The driver/workers initiate SCC over HTTPS; the example depicts an appropriate back-end PE for the classic control path. The control plane does not open public inbound ports on SCC-enabled VMs.
+- **Metadata and credential:** Spark resolves the Hive table metadata, retrieves any needed SPN secret through the supported secret scope, and independently authenticates with Entra for storage. The diagram's credential association does not imply that Hive or Key Vault relays data.
+- **Storage traffic:** from Spark runtime through approved DNS/NSG/routing to the applicable DFS or Blob endpoint, then ADLS. The two endpoints serve different subresources; the runtime does not need to forward every packet from one endpoint to the other. Azure evaluates the SPN token and data role/ACL. For direct access or mounts, govern access to compute and secret scope as well as storage.
 
 ## Flow and design decisions
 
@@ -29,6 +50,24 @@ Provision classic workspace with two delegated subnets, SCC, storage private end
 ## Validation and limitations
 
 Test DNS, TCP 443, token acquisition and authorization separately (read/write only against approved lab location), then negative access with unauthorized identity. Rotate or retire secret; do not publish it or grant unrestricted cluster access. Legacy direct access may bypass UC governance. Migrate mounts/table locations and cluster settings to UC external locations, privileges and supported compute; avoid new mounts.
+
+## Diagnostic and migration checklist
+
+| Symptom | Verify |
+|---|---|
+| Cluster startup fails | Subnet capacity, SCC dependency reachability, workspace settings and platform-required rules. |
+| Table resolves but data fails | Table location, runtime path, DNS and storage connectivity, credential and permissions. Metastore success does not prove storage access. |
+| OAuth fails | Correct tenant, app identity, secret scope authorization and secret lifecycle; never print secret/token. |
+| Storage returns 403 | Service network settings, applicable SPN data role/ACL, credential type and storage response error code. |
+| Migration to UC changes behavior | Ownership, location/credential registrations, supported compute, job principal, grants and direct-storage bypass. |
+
+Inventory all legacy mounts, Spark properties, secrets, external paths and principals; classify consumers and dependencies. Prepare approved UC external locations and identities, migrate a limited dataset and compare permissions/outputs, roll out workload by workload, and retire secrets or excessive direct data roles when no consumers remain. Maintain a tested recovery path and do not publish actual source endpoints or credentials.
+
+## Architect interview explanation
+
+"I can explain legacy Hive access as three different concerns: classic compute's SCC connection, metadata resolution in Hive, and Spark OAuth plus storage authorization. When migrating, I replace direct credentials with UC-governed access where supported and remove bypass paths. Private endpoints establish connectivity, not entitlement."
+
+Related: [network paths](02-network-paths.md), [private DNS](02a-private-dns.md), [identity](03-identity.md), [UC classic](02-unity-classic.md).
 
 ## Official references
 

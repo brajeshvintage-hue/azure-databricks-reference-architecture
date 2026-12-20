@@ -1,5 +1,7 @@
 # 05 · Governance and environment isolation
 
+For the full V3 diagram walkthrough, see the [dedicated architecture chapter](../architectures/05-governance.md).
+
 ![Governance, deployment and operations](../diagrams/05-07-govern-operate.svg)
 
 [PNG](../diagrams/05-07-govern-operate.png) · [Editable Draw.io](../diagrams/05-07-govern-operate.drawio)

@@ -4,7 +4,26 @@ An infrastructure-first reference for designing, securing, deploying and operati
 
 ![Enterprise Azure data platform topology](diagrams/00-overview.png)
 
-Explore the [12-view architecture diagram catalog](diagrams/README.md) for detailed network, identity, platform, governance, deployment and operations diagrams.
+Explore the 12 chapters below, one for each V3 diagram. Each explains the topology, components, connectivity or authorization flows, implementation decisions, validation and interview discussion. The [diagram catalog](diagrams/README.md) also links to the editable sources.
+
+## 12 architecture views
+
+Read in the order shown. The original three compute chapter filenames are retained for existing links.
+
+| View | Architecture chapter | Diagram | Design outcome |
+|---|---|---|---|
+| 00 | [Enterprise topology](architectures/00-enterprise-overview.md) | [PNG](diagrams/00-overview.png) | End-to-end planes and data/control paths |
+| 01 | [Landing zone and hub-spoke](architectures/01-foundation.md) | [PNG](diagrams/01-foundation.png) | Subscriptions, address planning, subnet and peering topology |
+| 01A | [Hybrid routing / ExpressRoute](architectures/01a-hybrid-routing.md) | [PNG](diagrams/01a-hybrid-routing.png) | JDBC forward/return routing and firewall inspection |
+| 02 | [NSG, UDR and network paths](architectures/02-network-paths.md) | [PNG](diagrams/02-network-paths.png) | Private endpoint, forced egress and service-endpoint paths |
+| 02A | [Private endpoints and DNS](architectures/02a-private-dns.md) | [PNG](diagrams/02a-private-dns.png) | Hybrid DNS, workspace, DFS/Blob private access |
+| 03 | [Identity and access](architectures/03-identity.md) | [PNG](diagrams/03-identity.png) | Entra, PIM, CI federation, RBAC, UC and storage identity |
+| 04A | [Classic / Hive metastore](architectures/01-legacy-classic.md) | [PNG](diagrams/04a-legacy-classic.png) | Legacy Spark OAuth and migration |
+| 04B | [Classic / Unity Catalog](architectures/02-unity-classic.md) | [PNG](diagrams/04b-uc-classic.png) | Customer VNet, Access Connector and governed storage |
+| 04C | [Serverless / Unity Catalog / NCC](architectures/03-unity-serverless.md) | [PNG](diagrams/04c-uc-serverless.png) | Managed network and endpoint approval |
+| 05 | [Governance and isolation](architectures/05-governance.md) | [PNG](diagrams/05-07-govern-operate.png) | Azure Policy, UC bindings and DEV/QA/PROD controls |
+| 06 | [Federated infrastructure delivery](architectures/06-deployment.md) | [PNG](diagrams/06-deployment.png) | Reviewed Terraform, state, OIDC and release gates |
+| 07 | [Observability and operations](architectures/07-operations.md) | [PNG](diagrams/07-operations.png) | Telemetry, diagnosis, reliability and cost controls |
 
 ## Roadmap
 
@@ -12,13 +31,13 @@ Follow the dependency order rather than starting with a workspace.
 
 | Stage | Reference | Design outcome |
 |---|---|---|
-| 1. Azure foundation | [Landing zone and address planning](docs/01-foundation.md) | Subscription, resource group, hub/spoke, CIDR and hybrid connectivity |
-| 2. Network and security | [Connectivity and DNS](docs/02-networking.md) | Explicit routes, firewall inspection, private connectivity, SCC |
-| 3. Identity | [Identity and authorization](docs/03-identity.md) | Separate human, deployment and data identities |
+| 1. Azure foundation | [Landing zone and address planning](architectures/01-foundation.md) · [Hybrid routing](architectures/01a-hybrid-routing.md) | Subscription, resource group, hub/spoke, CIDR and hybrid connectivity |
+| 2. Network and security | [Network paths](architectures/02-network-paths.md) · [Private DNS](architectures/02a-private-dns.md) | Explicit routes, firewall inspection, private connectivity, SCC |
+| 3. Identity | [Identity and authorization](architectures/03-identity.md) | Separate human, deployment and data identities |
 | 4. Platform | [Legacy classic](architectures/01-legacy-classic.md) · [Unity Catalog classic](architectures/02-unity-classic.md) · [Unity Catalog serverless](architectures/03-unity-serverless.md) | Select the supported compute and credential model |
-| 5. Governance | [Governance and isolation](docs/05-governance.md) | Policy, catalogs, lineage and environment boundaries |
-| 6. Infrastructure as code | [Terraform and CI](terraform/README.md) | Repeatable provisioning and federated identity |
-| 7. Operations | [Runbook](docs/07-operations.md) | Observe, troubleshoot, control costs |
+| 5. Governance | [Governance and isolation](architectures/05-governance.md) | Policy, catalogs, lineage and environment boundaries |
+| 6. Infrastructure as code | [Delivery architecture](architectures/06-deployment.md) · [Terraform examples](terraform/README.md) | Repeatable provisioning and federated identity |
+| 7. Operations | [Observability and operations](architectures/07-operations.md) | Observe, troubleshoot, control costs |
 
 ## Architecture at a glance
 

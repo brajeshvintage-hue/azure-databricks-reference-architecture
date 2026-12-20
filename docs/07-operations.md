@@ -1,6 +1,8 @@
 # 07 · Operations and platform reliability
 
-![Governance and operational feedback](../diagrams/05-07-govern-operate.svg)
+For the full V3 diagram walkthrough, see the [dedicated architecture chapter](../architectures/07-operations.md).
+
+![Monitoring and operational readiness](../diagrams/07-operations.svg)
 
 ## Observability and security
 

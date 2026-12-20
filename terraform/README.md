@@ -1,5 +1,7 @@
 # 06 · Terraform, remote state and CI
 
+For the V3 diagram walkthrough and release design, see the [infrastructure delivery architecture chapter](../architectures/06-deployment.md).
+
 Three separate roots demonstrate dependencies without pretending to deploy an enterprise landing zone end-to-end.
 
 | Root | Purpose | Prerequisites |

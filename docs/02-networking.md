@@ -1,5 +1,7 @@
 # 02 · Network and security
 
+For the full V3 diagram walkthrough, see the [dedicated architecture chapter](../architectures/02-network-paths.md).
+
 ![Classic network paths and private endpoints](../diagrams/02-network-paths.svg)
 
 [PNG](../diagrams/02-network-paths.png) · [Editable Draw.io](../diagrams/02-network-paths.drawio)

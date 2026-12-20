@@ -1,5 +1,7 @@
 # 01 · Azure foundation
 
+For the full V3 diagram walkthrough, see the [dedicated architecture chapter](../architectures/01-foundation.md).
+
 ![Landing zone, hub and spokes](../diagrams/01-foundation.svg)
 
 [PNG](../diagrams/01-foundation.png) · [Editable Draw.io](../diagrams/01-foundation.drawio)
