@@ -1,0 +1,2 @@
+# Validation status
+Documentation baseline only. No Azure deployment, Terraform apply, provider validation or live connectivity tests performed. Before release: validate HCL and provider schema, review all external links, add official-source SVG diagrams, test DNS and symmetric routing, verify positive and negative identity/data access, verify NCC regional eligibility and endpoint approval, review costs and rollback. Existing legacy architecture retained.

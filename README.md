@@ -28,6 +28,21 @@ Each stage is intended to include architecture diagrams, design decisions, confi
 - [Databricks documentation](https://docs.databricks.com/)
 - [Terraform documentation](https://developer.hashicorp.com/terraform/docs)
 
+## Implementation reading order
+
+- [docs/01-foundation.md](docs/01-foundation.md)
+- [docs/02-networking.md](docs/02-networking.md)
+- [docs/03-identity.md](docs/03-identity.md)
+- [architectures/02-unity-classic.md](architectures/02-unity-classic.md)
+- [architectures/03-unity-serverless.md](architectures/03-unity-serverless.md)
+- [docs/05-governance.md](docs/05-governance.md)
+- [docs/07-operations.md](docs/07-operations.md)
+- [terraform/README.md](terraform/README.md)
+- [terraform/main.tf](terraform/main.tf)
+- [docs/validation.md](docs/validation.md)
+- [Legacy classic architecture](architectures/01-legacy-classic.md)
+- [Diagram standards](docs/architecture-standards.md)
+
 ## Project status
 
 Work in progress. The roadmap describes the intended scope, not a claim of completed or production-tested deployments. Validate configurations, provider versions and regional availability before implementation.

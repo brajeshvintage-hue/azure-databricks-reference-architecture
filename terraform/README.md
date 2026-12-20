@@ -1,0 +1,4 @@
+# Terraform foundation example
+Illustrative, not applied or provider-validated. Supply approved fictional lab CIDRs through variables; no defaults for addresses. Bootstrap remote state separately using a private storage account, Entra authentication and scoped Storage Blob Data Contributor. Separate state keys and identities by environment. Use OIDC federation with exact repository/environment subject and audience; do not store client secrets. Run fmt, init -backend=false, validate in CI; run plan only in authorized environment with connectivity to state and provider APIs. Never apply from pull requests. This example creates only a VNet and two delegated subnets; firewall, gateway, workspace, endpoints, UC and NCC remain implementation gaps.
+
+[Terraform Azure backend](https://developer.hashicorp.com/terraform/language/backend/azurerm)

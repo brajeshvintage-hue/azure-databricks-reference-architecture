@@ -1,0 +1,8 @@
+# Identity and access
+Separate human identity, deployment identity, job run-as identity and storage identity. Entra ID authenticates; Azure RBAC authorizes ARM and supported data operations; Databricks workspace permissions and Unity Catalog grants are separate authorization layers.
+
+Humans: group assignment, MFA/Conditional Access, PIM eligible time-bound admin roles, access reviews and emergency access. Deployment: federated service principal or supported user-assigned managed identity, restricted scope, environment approval. Runtime: managed identity where supported; otherwise narrowly scoped service principal and rotated Key Vault secret. System-assigned identity follows resource lifecycle; user-assigned identity is independent. Access Connector is an Azure resource exposing managed identity for supported Databricks access; it is not a network proxy.
+
+Portal/lab: create groups, assign scoped roles, configure federation subject/audience, create Key Vault with RBAC and private access, assign storage data roles at container scope where possible. Test a deployment principal without storage read permissions and a runtime principal without ARM write permissions. Azure Contributor does not inherently grant blob data access. Do not expose secrets in Spark configuration output or Terraform state.
+
+[Entra](https://learn.microsoft.com/en-us/entra/) · [Azure RBAC](https://learn.microsoft.com/en-us/azure/role-based-access-control/) · [Managed identities](https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview) · [Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/)
