@@ -11,4 +11,4 @@ Azure Databricks reference architectures for classic and serverless compute, Uni
 - Identity and governance
 - Terraform implementation examples
 
-Educational, employer-neutral reference designs. No production identifiers or credentials. Designs require validation before deployment.
+Reference designs for enterprise data platform engineering. Designs require validation before deployment.
