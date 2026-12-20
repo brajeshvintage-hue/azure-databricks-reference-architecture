@@ -2,7 +2,9 @@
 
 An infrastructure-first reference for designing, securing, deploying and operating an enterprise Azure Databricks platform. Intended for Azure platform engineers, solution architects and data engineers moving into platform engineering.
 
-![Azure foundation architecture](diagrams/01-foundation.svg)
+![Enterprise Azure data platform topology](diagrams/00-overview.png)
+
+Explore the [12-view architecture diagram catalog](diagrams/README.md) for detailed network, identity, platform, governance, deployment and operations diagrams.
 
 ## Roadmap
 
