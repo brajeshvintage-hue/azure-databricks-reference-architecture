@@ -51,7 +51,7 @@ Use an approved DNS suffix path, TLS configuration, database identity and secret
 4. From authorized classic compute, resolve DB_HOSTNAME to the approved private address. Test TCP reachability from the runtime (not just a laptop). A TCP test does not prove authentication.
 5. Run a minimal read-only JDBC query against a sanctioned test schema. Confirm firewall logs for the connection, source-side listener evidence and routing symmetry. Perform a negative test against a deliberately unauthorized lab destination and confirm denial.
 
-## 6. Troubleshooting and interview explanation
+## 6. Troubleshooting and design review
 
 | Symptom | First investigate |
 |---|---|
@@ -60,7 +60,17 @@ Use an approved DNS suffix path, TLS configuration, database identity and secret
 | Firewall allows, but client times out | Gateway routes, enterprise ACL/listener, response path or translation mismatch. |
 | Socket opens, JDBC rejects login | Database authentication, TLS, credential or schema permissions; do not change routes to solve it. |
 
-Interview: "For inspected JDBC, I explicitly design both directions. A default UDR alone does not force a more-specific BGP database prefix through Azure Firewall. I validate effective routing, source IP, rule hit and return path before diagnosing database credentials."
+The following are realistic illustrative design-review scenarios, not observed client deployments. Select or revise the reference decision against the actual requirements and capture the evidence before approval.
+
+| Scenario and architectural decision | Options and trade-offs | Reference decision / selection criteria | Review evidence required |
+|---|---|---|---|
+| An on-premises database is reachable over ExpressRoute, but security requires central inspection. Should Spark use a direct gateway route or traverse the hub firewall? | Direct gateway route minimizes hops but bypasses the required hub inspection; explicit firewall next hop provides policy enforcement and logging but requires correctly designed forward and return routes. | Use inspected routing for the approved database prefix when required. Do not rely on the default route where a more-specific BGP route competes. | Runtime effective route, BGP prefix inventory, firewall allow evidence, database listener/source observation and return-path proof. |
+| The connection leaves through Azure Firewall but the database response takes a direct gateway-to-spoke path. How is asymmetric routing prevented? | Use approved gateway-side routing through the inspection appliance; use deliberately designed source translation where appropriate and supported; or redesign inspection placement if symmetric routing cannot be achieved. | Validate supported gateway/subnet/ExpressRoute features, including FastPath behavior, and prefer explicit bidirectional routing. Decide SNAT with enterprise/source owners, not as an accidental workaround. | Forward and reverse route contract, observed source addresses, firewall and listener correlation, successful repeated lab requests. |
+| A source DBA asks for an allowlist of all Azure addresses. How narrowly should the network rule be scoped? | Broad spoke-level rule is easier to administrate but enlarges reach; compute-subnet or approved translated-source rule provides stronger isolation but must track scale and actual source IPs. | Permit only the workload source scope, required database host/prefix and agreed listener/TLS port. Coordinate actual observed source address and any NAT with source team. | Approved source/destination/port matrix, positive JDBC and denied unrelated-destination tests, logs and source-team sign-off. |
+| The enterprise database name resolves differently from the laptop and the Spark worker. Should teams use raw IPs or integrate DNS? | Static host/IP configuration may be expedient but creates fragility and TLS/rotation risk; shared conditional forwarding preserves configured service names and centralized DNS ownership. | Use enterprise-approved DNS forwarding from the actual runtime and keep normal hostname/TLS settings. Escalate inconsistent names to DNS owner before modifying routes. | Resolution from authorized compute, expected private address, TCP/TLS probe and successful test query. |
+| A high-volume extraction risks overloading the source or WAN. How should ingestion and recovery be designed? | Parallel JDBC reads can increase throughput but load the source; incremental or CDC approach can reduce full scans but needs source-specific support/state; SHIR copy may fit orchestration requirements. | Choose based on extraction latency, source constraints, approved concurrency and recoverability rather than bandwidth alone. | Source-load test, link utilization, checkpoint/retry and reconciliation evidence, business freshness target. |
+
+Record the chosen option, its rationale, consequences, open risks and validation owner using the [architecture decision record template](../docs/architecture-standards.md#architecture-decision-record-template). All decisions above remain proposed until reviewed against the target environment.
 
 ## Official references
 

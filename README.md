@@ -4,7 +4,7 @@ An infrastructure-first reference for designing, securing, deploying and operati
 
 ![Enterprise Azure data platform topology](diagrams/00-overview.png)
 
-Explore the 12 chapters below, one for each V3 diagram. Each explains the topology, components, connectivity or authorization flows, implementation decisions, validation and interview discussion. The [diagram catalog](diagrams/README.md) also links to the editable sources.
+Explore the 12 chapters below, one for each V3 diagram. Each explains the topology, components, connectivity or authorization flows, implementation decisions, validation and architecture decision reviews. The [diagram catalog](diagrams/README.md) also links to the editable sources.
 
 ## 12 architecture views
 
@@ -58,6 +58,6 @@ These are original conceptual designs, not deployment screenshots or official ve
 3. Compare the three compute models, including authentication, credential vending and actual data movement.
 4. Review governance, CI and operational readiness before deciding to deploy.
 
-For interviews, use the diagrams to explain the decision, describe one packet path, identify the authorization boundary, and demonstrate how you would validate it without granting unnecessary privileges.
+Use the architecture review tables to assess realistic enterprise scenarios, compare design options and trade-offs, select a conditional reference decision, and define evidence required before approval. Record client-specific choices and exceptions using the [architecture decision record template](docs/architecture-standards.md#architecture-decision-record-template).
 
 The original [minimal Terraform foundation](terraform/main.tf) is retained alongside the expanded independently configured examples.

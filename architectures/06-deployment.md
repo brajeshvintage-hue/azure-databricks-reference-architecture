@@ -40,7 +40,7 @@ These are separate roots, not four steps to apply blindly. The provisioning diag
 2. Bootstrap dedicated state infrastructure in an explicitly approved workflow. Protect state as sensitive; use Entra-based data access, scoped container permissions, blob lease locking, versioning/soft delete as appropriate, and private runner reachability. Split state by environment/lifecycle (hub, workspace network, governance) and don't place remote state in Git.
 3. Configure federation with exact trusted repository/environment subject, issuer and audience. Restrict production to protected environment with reviewers. Grant only necessary ARM scopes and separate backend blob data role; account/workspace-level Databricks APIs require their own authorization.
 4. In a separately approved lab, acquire provider/backend credentials, initialize real backend, produce plan and verify dependencies, resource replacement, endpoint/DNS/security changes, cost and state lock. A review of the plan is not approval to apply automatically.
-5. Upon explicit change approval, authorized operators can run a controlled deployment using reviewed artifact/commit. Validate resulting resources, DNS, routing, identity and authorized/denied access. Do not perform deployment from this portfolio.
+5. Upon explicit change approval, authorized operators can run a controlled deployment using reviewed artifact/commit. Validate resulting resources, DNS, routing, identity and authorized/denied access. Do not perform deployment from this reference repository.
 6. Keep rollback and drift-detection procedure. Some infrastructure changes are destructive or irreversible; assess restoration rather than promising Terraform rollback by reverting a commit.
 
 ## 5. Local validation commands
@@ -60,11 +60,21 @@ python scripts/validate_repo.py
 
 Confirm compatible provider versions and retain reviewed lock files in the production process. Backend access can need a private endpoint and private runner. Never commit state, subscription-specific variables or raw auth output.
 
-## 6. Acceptance and interview explanation
+## 6. Acceptance and design review
 
 Show a passing credential-free PR validation, exact protected identity trust, denied cross-environment deployment, scoped backend access with locking, reviewed plan, and separately approved integration test. No live apply is performed here. 
 
-Interview: "I use Terraform with independently scoped state and identities. Pull requests validate without credentials; an approved release uses workload federation and least-privilege resource roles. The runtime Access Connector is distinct from the deployer. I gate apply on an inspected plan and prove both allow and deny outcomes after deployment."
+The following are realistic illustrative design-review scenarios, not observed client deployments. Select or revise the reference decision against the actual requirements and capture the evidence before approval.
+
+| Scenario and architectural decision | Options and trade-offs | Reference decision / selection criteria | Review evidence required |
+|---|---|---|---|
+| The shared hub and workload resources have different owners and release schedules. How should Terraform state and roots be split? | One state simplifies cross-resource references but broadens ownership and change blast radius; independent roots/state isolate lifecycle but require explicitly managed outputs and dependencies. | Separate bootstrap/shared connectivity, workload environments and account-level governance where ownership differs. Publish only needed outputs and review changes in dependency order. | State ownership and locking plan, dependency graph, privilege scopes and safe isolated plan review. |
+| The organization has a CI identity with long-lived client secrets. What should the deployment authentication standard be? | SPN secret supports legacy compatibility but requires rotation; OIDC federation supports short-lived trust when configured; managed identity can fit trusted Azure-hosted execution. | Prefer federation for eligible external runners with protected identities per environment. Review separate backend, ARM and Databricks authorization; restrict untrusted PRs. | Exact federation trust, backend reachability/role, provider compatibility and negative cross-environment test. |
+| AzureRM or Databricks releases a provider update. Should the repo track latest versions automatically? | Broad version ranges ease upgrades but can make builds non-reproducible; reviewed constraints and committed dependency lock files make selections reproducible but need deliberate maintenance. | Pin an approved compatible provider selection after validation and review upgrade changes; do not equate latest with production readiness. Current examples still require verified schema checks. | Formatter and credential-free init/validate results, reviewed lock files and provider release/upgrade review. |
+| A production pipeline proposes deleting or replacing a workspace or endpoint. Should apply proceed automatically? | Automatic apply improves speed but can create irreversible changes or outages; gated deployment adds review time and requires clear approval/rollback responsibilities. | Require protected environment approval and explicit plan review for production, especially destructive changes, routing, DNS or access modifications. No automatic apply in this reference. | Approved reviewed plan, change impact, recovery/rollback feasibility, authorized release identity and post-change tests. |
+| A runner can authenticate but cannot reach private state or workspace endpoints. Where should deployment execute? | Public runner is convenient but may not reach private services; approved private runner provides controlled connectivity but adds operations and security responsibility. | Choose an approved execution location with actual private DNS/network reachability to intended state and APIs. Avoid enabling public access to bypass runner design. | Runner-to-backend/API reachability, state lock, credential scope, isolation and audit evidence. |
+
+Record the chosen option, its rationale, consequences, open risks and validation owner using the [architecture decision record template](../docs/architecture-standards.md#architecture-decision-record-template). All decisions above remain proposed until reviewed against the target environment.
 
 ## Official references
 

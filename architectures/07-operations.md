@@ -50,7 +50,7 @@ Activity logs cover management events; resource logs require per-resource config
 | Serverless cannot reach ADLS | Confirm NCC regional workspace attachment, endpoint rule established/approved, correct subresources and network policy. Classic customer-subnet rules are not the direct path. |
 | Unexpected cost | Compare billing usage, tags, idle/oversized compute, repeated jobs, log retention, gateway/firewall/PE costs, and network egress. |
 
-Use UTC time, workspace/run IDs, request correlation ID where present, sanitized source/destination category and a change reference. Establish incident owner, escalation, mitigation and verification; never include company IPs, credentials or unredacted data in a public portfolio.
+Use UTC time, workspace/run IDs, request correlation ID where present, sanitized source/destination category and a change reference. Establish incident owner, escalation, mitigation and verification; never include company IPs, credentials or unredacted data in public reference documentation.
 
 ## 5. Release and recovery acceptance
 
@@ -58,9 +58,19 @@ Enable diagnostic settings and validate that expected logs arrive; prove action 
 
 Proposed checks and metrics are not observed production results. See [operational runbook notes](../docs/07-operations.md) and [validation status](../docs/validation.md).
 
-## 6. Interview explanation
+## 6. Architecture review and design decision questions
 
-"I troubleshoot by layers: identity, DNS, route selection, NSG/firewall, private endpoint, storage authorization and Unity Catalog. I use Azure Monitor for infrastructure signals and Databricks' governed operational system tables for workload/audit/billing. Together they establish what changed, why a job failed, whether security controls worked and whether cost deviated."
+The following are realistic illustrative design-review scenarios, not observed client deployments. Select or revise the reference decision against the actual requirements and capture the evidence before approval.
+
+| Scenario and architectural decision | Options and trade-offs | Reference decision / selection criteria | Review evidence required |
+|---|---|---|---|
+| A pipeline fails with an ADLS timeout. How should Azure and Databricks evidence be correlated? | Infrastructure diagnostics show DNS/routes/firewall/storage signals where configured; workload/job/UC telemetry gives run context and permissions. Neither source alone proves the entire flow. | Use a layered diagnosis from identity/DNS to network/endpoint and storage/UC authorization; correlate UTC timestamps and approved identifiers before changing controls. | Job run context, expected private DNS, effective route, firewall/storage error records and authorized retry/negative test. |
+| The security team requires audit visibility while support teams should not read production data. Where should logs be retained and who may access them? | Shared monitoring workspace offers centralized queries but needs access segmentation; separate destinations for sensitive workloads reduce exposure but increase operational cost. UC system tables remain separately governed. | Set approved retention and scope by sensitivity and ownership; grant minimum diagnostic/system-table privileges. Avoid raw tokens or unnecessary sensitive exports. | Signal and retention inventory, access reviews, denied unauthorized log access and positive incident-response visibility. |
+| Data freshness breaches occur even when jobs finish successfully. Which operational SLOs should be monitored? | Infrastructure health alone misses business outcome; job success, processing lag, freshness, quality and reconciliation provide workload metrics but require instrumentation and owners. | Define business-aligned SLOs with workload owners; correlate compute/network health and data outcomes. Set actionable thresholds/alert owners and test notifications. | Freshness/latency target, measurement definitions, controlled alert delivery, runbook and escalation evidence. |
+| Costs rise after workload migration to serverless. Should the team revert to classic or optimize the workload? | Classic and serverless have different infrastructure/DBU/network charging and operating responsibilities; tuning, schedules or compute policies may reduce cost without migration. | Compare total cost per successful workload and required performance/SLOs. Optimize usage and idle/retry behavior first; choose compute model on measured trade-offs. | Billing and usage evidence, workload tags, comparable performance measurements and approved cost budget/alerts. |
+| A regional or source-system outage interrupts ingestion. How should recovery be prioritized? | Retries/checkpoints can recover short interruptions but need idempotency; backup/restore and regional recovery can address larger failure scenarios at higher complexity and cost. | Set workload-specific RTO/RPO with business owners, define source recovery and data reconciliation, and test service-specific recovery rather than assuming a workspace restore restores data/UC grants. | Recovery exercise, restore scope/inventory, reconciled data, achieved RTO/RPO and owner sign-off. |
+
+Record the chosen option, its rationale, consequences, open risks and validation owner using the [architecture decision record template](../docs/architecture-standards.md#architecture-decision-record-template). All decisions above remain proposed until reviewed against the target environment.
 
 ## Official references
 
