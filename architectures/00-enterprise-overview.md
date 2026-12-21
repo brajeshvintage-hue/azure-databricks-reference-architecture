@@ -4,6 +4,9 @@
 
 [Vector SVG](../diagrams/00-overview.svg) · [Editable Draw.io](../diagrams/00-overview.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
 
+
+The [workspace managed resource group supplement (04B1)](04b1-workspace-resources.md) distinguishes the workspace-owned resources in the Azure subscription from the vendor control plane and the independent enterprise ADLS resource boundary. The core overview intentionally abstracts internal workspace storage.
+
 ## 1. Purpose and architecture decision
 
 This is a private-by-design enterprise data platform reference. It brings ingestion, lake storage, Spark processing and governed analytics together, while separating shared connectivity, workload resources and Databricks-managed services. It is an architecture model, not a claim about a real company's environment. The following views progressively isolate each concern; deploy only the components required by the chosen compute and access model.

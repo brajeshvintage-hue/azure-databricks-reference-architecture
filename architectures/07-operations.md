@@ -4,6 +4,9 @@
 
 [Vector SVG](../diagrams/07-operations.svg) · [Editable Draw.io](../diagrams/07-operations.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
 
+
+**Workspace storage and events:** See [04B1](04b1-workspace-resources.md). Monitor supported workspace storage dependencies independently of enterprise ADLS, and verify any Event Grid subscription source/destination before attributing it to managed file events. Do not modify or delete internal workspace storage to remediate a failure.
+
 ## 1. Purpose and architecture decision
 
 Operating the platform is a first-class architecture concern. Instrument the network, data services and Databricks workloads independently, then correlate evidence by time and identifiers. A pipeline producing correct output once does not demonstrate availability, security, recoverability or cost control.

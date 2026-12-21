@@ -12,6 +12,10 @@ Three separate roots demonstrate dependencies without pretending to deploy an en
 
 The classic example uses Azure-managed DNS for its spoke; enterprise DNS/resolver and regional shared DNS zones must be integrated separately. Do not create duplicate zones in a central DNS design. UI/API endpoint is illustrated, but browser-authentication PE, backend Private Link, hub firewall rules, ExpressRoute gateway, explicit NAT alternative, storage containers, Key Vault, policy, diagnostics and production permissions are separate reviewed modules/steps. Public workspace/storage access is disabled in this reference: provision shared browser authentication and private runner/client reachability before expecting interactive login or data-plane operations. Do not enable public access to bypass a failed validation. Terraform state and Azure resource provider operations may need network access.
 
+## Workspace-managed resources versus enterprise resources
+
+The workspace resource may provision its own managed resource group, workspace storage, supporting identity and automatic Unity Catalog workspace catalog connector. See [04B1](../architectures/04b1-workspace-resources.md). The optional explicitly provisioned connector in the classic example is for the independent enterprise storage authorization path; it is not intended to replace the default workspace connector. Verify identities, scopes and credential associations before reuse. Do not declare/import built-in managed resources as independent resources or recreate their storage containers/event infrastructure. This documentation update does not change provider constraints or Terraform configuration.
+
 ## Remote state
 
 Bootstrap a dedicated Azure Storage state account/container outside these roots; use Entra-based backend authentication, private reachability from trusted runners, encryption, versioning/soft delete, least-privilege state role and separate key per environment/component. Blob lease supports locking. No state values, secrets, plans or resolved variable files should enter Git. Copy [backend config template](backend.hcl.example) locally, fill placeholders securely. For local static checks:

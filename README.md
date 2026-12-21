@@ -25,6 +25,14 @@ Read in the order shown. The original three compute chapter filenames are retain
 | 06 | [Federated infrastructure delivery](architectures/06-deployment.md) | [PNG](diagrams/06-deployment.png) | Reviewed Terraform, state, OIDC and release gates |
 | 07 | [Observability and operations](architectures/07-operations.md) | [PNG](diagrams/07-operations.png) | Telemetry, diagnosis, reliability and cost controls |
 
+## Supplementary architecture view
+
+| View | Architecture chapter | Diagram | Design outcome |
+|---|---|---|---|
+| 04B1 | [Workspace provisioning and managed resources](architectures/04b1-workspace-resources.md) | [PNG](diagrams/04b1-workspace-resources.png) | Workspace storage, automatic UC setup, separate enterprise storage identities and file-event dependencies |
+
+The 12 core views remain unchanged; this supplemental view explains the managed-resource boundary without implying that all workspaces have the same resource inventory.
+
 ## Roadmap
 
 Follow the dependency order rather than starting with a workspace.

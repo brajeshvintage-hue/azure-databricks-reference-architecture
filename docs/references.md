@@ -15,4 +15,12 @@ Each chapter links its relevant official guidance. For the core reading sequence
 - [Databricks system tables](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables)
 - [Microsoft Azure architecture icons](https://learn.microsoft.com/en-us/azure/architecture/icons/)
 
+## Workspace provisioning and storage
+- [Azure Databricks high-level architecture](https://learn.microsoft.com/en-us/azure/databricks/getting-started/high-level-architecture)
+- [Unity Catalog automatic enablement (Databricks technical blog)](https://community.databricks.com/t5/technical-blog/unity-catalog-with-automatic-enablement-part-1-azure/ba-p/117220)
+- [Workspace storage firewall support](https://learn.microsoft.com/en-us/azure/databricks/security/network/storage/firewall-support)
+- [Managed identity storage authorization](https://learn.microsoft.com/en-us/azure/databricks/connect/unity-catalog/cloud-storage/azure-managed-identities)
+- [Manage external locations and file events](https://learn.microsoft.com/en-us/azure/databricks/connect/unity-catalog/cloud-storage/manage-external-locations)
+- [Azure Event Grid system topics](https://learn.microsoft.com/en-us/azure/event-grid/system-topics)
+
 These Azure Databricks product docs are jointly surfaced on Microsoft Learn. Feature availability, supported regions and provider schemas may change. Review current documentation again before implementation.

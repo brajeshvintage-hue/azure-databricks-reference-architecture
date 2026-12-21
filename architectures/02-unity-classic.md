@@ -4,6 +4,8 @@
 
 [Vector SVG](../diagrams/04b-uc-classic.svg) · [Editable Draw.io](../diagrams/04b-uc-classic.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
 
+> **Companion view 04B1:** [Workspace provisioning and managed resources](04b1-workspace-resources.md) separates the automatically provisioned workspace catalog storage and its connector from enterprise ADLS and governed storage credentials. The Access Connector symbol in this core view represents the approved identity for the enterprise storage path, not necessarily the automatically created workspace connector.
+
 ## Purpose and reading the diagram
 
 This is the recommended reference for classic Azure Databricks workloads requiring customer-controlled hybrid networking and Unity Catalog-governed ADLS access. It illustrates managed identity via Access Connector, with distinct human/compute authorization and network paths. Network architecture is largely the same as legacy classic; governance and credential handling differ.

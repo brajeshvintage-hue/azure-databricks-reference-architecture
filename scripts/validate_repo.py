@@ -27,8 +27,10 @@ for p in icon_dir.glob('*.svg'):
     if digest not in line:
         errors.append(f"{p.name}: missing or incorrect provenance hash")
 svg_files = sorted((root / 'diagrams').glob('0*.svg'))
-if len(svg_files) != 12:
-    errors.append(f"Expected 12 views, found {len(svg_files)}")
+if len(svg_files) != 13:
+    errors.append(f"Expected 12 core views and 1 supplement, found {len(svg_files)}")
+if not (root / "diagrams/04b1-workspace-resources.svg").exists():
+    errors.append("Missing managed workspace supplement")
 for p in svg_files:
     doc = ET.parse(p).getroot()
     if not doc.tag.endswith('svg'):

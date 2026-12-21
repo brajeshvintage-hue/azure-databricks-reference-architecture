@@ -4,6 +4,9 @@
 
 [Vector SVG](../diagrams/04c-uc-serverless.svg) · [Editable Draw.io](../diagrams/04c-uc-serverless.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
 
+
+**Workspace-owned storage is distinct from enterprise ADLS:** See [04B1](04b1-workspace-resources.md) for the classic workspace managed-resource pattern. An automatic workspace connector does not establish private serverless egress to enterprise storage; evaluate workspace storage firewall/NCC support and enterprise endpoints independently. A serverless workspace has a different default storage model.
+
 ## Purpose and reading the diagram
 
 Use eligible Databricks-managed serverless workloads while retaining private client access and private storage connectivity. This is a separate compute/network model; it is not a third customer-delegated subnet or an extension of the classic hub firewall path.

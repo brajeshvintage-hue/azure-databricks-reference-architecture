@@ -17,6 +17,12 @@ Original topology-first reference designs, inspired by the Azure Architecture Ce
 | Federated infrastructure delivery | [Chapter 06](../architectures/06-deployment.md) | [SVG](06-deployment.svg) | [PNG](06-deployment.png) | [Draw.io](06-deployment.drawio) |
 | Observability and operations | [Chapter 07](../architectures/07-operations.md) | [SVG](07-operations.svg) | [PNG](07-operations.png) | [Draw.io](07-operations.drawio) |
 
+## Supplementary architecture view
+
+| Architecture view | Detailed architecture chapter | SVG | PNG | Editable source |
+|---|---|---|---|---|
+| Workspace provisioning and managed resources (04B1) | [Chapter 04B1](../architectures/04b1-workspace-resources.md) | [SVG](04b1-workspace-resources.svg) | [PNG](04b1-workspace-resources.png) | [Draw.io](04b1-workspace-resources.drawio) |
+
 White backgrounds, nested network and ownership boundaries, official Azure icons, and orthogonal arrows distinguish resources and paths. Thick solid lines indicate data/network traffic, dashed lines indicate authorization or credential association, and thin lines indicate configuration/association. Diagrams are conceptual views, not packet captures; consult the architecture chapters for assumptions and required validations. Subnet sizes and identifiers are illustrative.
 
 ## Assets and source

@@ -4,6 +4,9 @@
 
 [Vector SVG](../diagrams/03-identity.svg) · [Editable Draw.io](../diagrams/03-identity.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
 
+
+**Workspace-support identity versus UC storage identity:** See [04B1](04b1-workspace-resources.md). A provisioned workspace UAMI and an automatically created UC Access Connector can coexist as distinct identities. Check the connector identity configuration, role scope and actual storage credential; neither resource alone implies enterprise data authorization.
+
 ## 1. Purpose and architecture decision
 
 Separate who can administer the Azure resources, who can use a Databricks workspace, who can deploy code, and which credential accesses the actual data. Network reachability is necessary but insufficient. The diagram shows four identity paths and their independent authorization points; an identity line is not a packet route.

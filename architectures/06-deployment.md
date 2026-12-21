@@ -4,6 +4,9 @@
 
 [Vector SVG](../diagrams/06-deployment.svg) · [Editable Draw.io](../diagrams/06-deployment.drawio) · [All 12 architecture views](../README.md#12-architecture-views)
 
+
+**Managed-resource lifecycle:** The workspace deployment may automatically create supporting resources, including an Access Connector for the default workspace catalog. See [04B1](04b1-workspace-resources.md). Manage workspace configuration through supported interfaces; create or reference separate enterprise storage identities and UC objects explicitly. Do not independently recreate service-owned resources.
+
 ## 1. Purpose and architecture decision
 
 Infrastructure code should be reviewed, reproducible and isolated by environment. The diagram distinguishes the Git/CI system, the Entra identity boundary and the Azure resource/state boundary. Static PR validation has no Azure deployment credentials. An approved deployment job uses a federated identity rather than a long-lived client secret. This repository contains examples, not a deployed or production-ready landing zone.
