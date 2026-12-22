@@ -173,6 +173,13 @@ Azure portal > Create a resource > Azure Databricks > Create. Basics: select app
 
 ### Lab 2 — Private endpoints and DNS
 
+#### Official Azure hub/spoke peering screen
+
+![Microsoft Learn Azure portal Add peering dialog](https://learn.microsoft.com/en-us/azure/reusable-content/ce-skilling/azure/includes/media/virtual-network-create-network-peer/add-peering.png)
+
+[Official source](https://learn.microsoft.com/en-us/azure/private-link/tutorial-dns-on-premises-private-resolver). Image verified directly. Open Virtual networks > selected VNet > Peerings > Add. Select the approved remote VNet and review forwarded traffic and gateway transit settings in both directions. The vendor example simulates on-premises using peering; do not copy its gateway settings into an ExpressRoute hub/spoke design. Validate both peering states, effective routes and DNS resolution from the client network. For DNS Private Resolver, the same tutorial documents the Basics and Inbound Endpoints tabs; a dedicated resolver screenshot was not found in that tutorial.
+
+
 #### Official Azure portal screens
 
 ![Create private DNS zone — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/create-private-zone.png)
