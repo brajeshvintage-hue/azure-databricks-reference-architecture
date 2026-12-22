@@ -59,6 +59,11 @@ Follow the dependency order rather than starting with a workspace.
 
 These are original conceptual designs, not deployment screenshots or official vendor diagrams. All names and inputs are illustrative placeholders. No Azure resources have been deployed by this repository. Read the [architecture standards](docs/architecture-standards.md), [diagram catalog and source attribution](diagrams/README.md), [validation status](docs/validation.md) and [official reference index](docs/references.md). Terraform is a starting point, not a production landing zone or a demonstrated deployed environment.
 
+## Platform engineering implementation guides
+
+- [Enterprise platform implementation walkthrough](docs/enterprise-platform-implementation-walkthrough.md)
+- [Development team onboarding and access management](docs/development-team-onboarding.md) — Entra groups, Azure RBAC, ADF, Databricks permissions, Unity Catalog and compute access.
+
 ## Start here
 
 1. Establish the landing zone and validate network/DNS paths.
