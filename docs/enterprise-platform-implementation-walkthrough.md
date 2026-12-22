@@ -1,6 +1,6 @@
 # Enterprise Azure Databricks — implementation walkthrough
 
-Reference architecture and study guide, 21 December 2026. No actual environment identifiers, IP addresses or CIDRs. This is a proposed implementation sequence, not a record of completed deployments. Follow the linked official portal walkthroughs for screenshots; portal layouts and feature availability can change. Screenshots are linked through their source guides rather than copied.
+Reference architecture and study guide, 21 December 2026. No actual environment identifiers, IP addresses or CIDRs. This is a proposed implementation sequence, not a record of completed deployments. Follow the linked official portal walkthroughs for screenshots; portal layouts and feature availability can change. Official screenshots are embedded using vendor image links, with source article references.
 
 [Enterprise topology](../architectures/00-enterprise-overview.md) | [Validation](validation.md)
 
@@ -124,7 +124,7 @@ For each: verify DNS, effective routing, NSG/firewall, application authenticatio
 12. Security > Network connectivity configurations: create regional NCC (example name canada-central-01; region Canada Central if supported), attach to workspace in the same region. Add private endpoint rules using target Azure resource ID and subresource (dfs/blob as required). Databricks creates the endpoint in its managed network; no customer subnet selection. Azure portal > business ADLS > Networking > Private endpoint connections > approve pending connection. Check NCC status ESTABLISHED, then test serverless access. NCC creation alone does not establish private access.
 13. Review context-based ingress controls, serverless egress/network policies, IP access lists where applicable, authentication/token governance and feature availability. Test before enforcement.
 14. Regional Unity Catalog metastore, admin and workspace assignment; managed storage design.
-15. Billing roles, budgets, usage policies, account settings and feature previews.
+15. Billing roles, account budgets, account settings and feature previews. Serverless usage policies are managed through workspace Settings > Compute.
 
 **NCC screenshot walkthrough:** [Microsoft serverless Private Link guide](https://learn.microsoft.com/en-us/azure/databricks/security/network/serverless-network-security/serverless-private-link). [Databricks illustrated storage walkthrough](https://databricks-solutions.github.io/starter-journey/docs/03-data-access-etl/cloud-object-storage/azure/).
 
@@ -146,7 +146,7 @@ For the end-to-end group onboarding procedure, environment access matrix, comput
 24. Production acceptance: positive/negative security tests, connectivity, permissions, compute startup, cost and recovery evidence.
 
 ## Study checkpoint
-Discussed: foundation, networking, workspace provisioning, private endpoints, DNS, NSG ownership, NCC and endpoint approval. Pending: detailed routing/firewall validation, account identity, network policy settings, Unity Catalog, workspace configuration and operations. Team ownership and optional features must be validated against the actual organization.
+Discussed: foundation, networking, workspace provisioning, private endpoints, DNS, NSG ownership, NCC and endpoint approval. The labs below cover these areas; live deployment and validation remain outstanding. Team ownership and optional features must be validated against the actual organization.
 
 ## Additional official references
 - [Azure Databricks administration](https://learn.microsoft.com/en-us/azure/databricks/admin/)
@@ -192,7 +192,9 @@ Azure portal > Create a resource > Azure Databricks > Create. Basics: select app
 
 ![Outbound endpoint status](https://learn.microsoft.com/en-us/azure/dns/media/private-resolver-endpoints-rulesets/east-outbound-endpoint.png)
 
-Validate resolution from both networks; avoid forwarding rules that loop back into the resolver's own VNet. The ruleset-link screenshot could not be retrieved; see the source article for that screen.
+Validate resolution from both networks; avoid forwarding rules that loop back into the resolver's own VNet. Open DNS forwarding rulesets > selected ruleset > Virtual network links. Verify the intended spoke link and avoid linking a rule back to its own inbound resolver.
+
+![DNS forwarding ruleset VNet links](https://learn.microsoft.com/en-us/azure/dns/media/private-resolver-endpoints-rulesets/ruleset-links.png)
 
 
 #### Official Azure hub/spoke peering screen
@@ -208,11 +210,27 @@ Validate resolution from both networks; avoid forwarding rules that loop back in
 
 ![Add virtual network link — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/dns-add-virtual-network-link.png)
 
-[Image source](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal). Use the service-specific Private Link zone rather than the sample zone; leave VM auto-registration off for Private Link zones. Follow [Databricks inbound Private Link](https://learn.microsoft.com/en-us/azure/databricks/security/network/front-end/front-end-private-connect) for UI/API and browser authentication endpoints, and [resolver deployment](https://learn.microsoft.com/en-us/azure/private-link/tutorial-dns-on-premises-private-resolver) for on-premises resolution. Dedicated endpoint and resolver screenshots remain unverified.
+[Image source](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal). Use the service-specific Private Link zone rather than the sample zone; leave VM auto-registration off for Private Link zones. Follow [Databricks inbound Private Link](https://learn.microsoft.com/en-us/azure/databricks/security/network/front-end/front-end-private-connect) for UI/API and browser authentication endpoints, and [resolver deployment](https://learn.microsoft.com/en-us/azure/private-link/tutorial-dns-on-premises-private-resolver) for on-premises resolution. Additional generic Azure private endpoint wizard screens and resolver screenshots are included in this lab.
 
 
 
 [Open the full-size portal mock-up](../diagrams/private-link-dns-portal-mockups.svg). These are recreated field-level illustrations, not actual screenshots. For centralized DNS, link the resolver VNet and any directly resolving VNets as required by the DNS design. For browser authentication, use the designated regional authentication workspace and select the browser_authentication subresource instead of databricks_ui_api.
+
+#### Private endpoint creation — official Azure wizard screens
+
+[Microsoft Learn source: Azure Relay Private Link](https://learn.microsoft.com/en-us/azure/azure-relay/private-link-service). These are genuine Azure portal screenshots of the shared private endpoint wizard, using Azure Relay as the vendor example. For our Databricks and storage design select the resource and subresource in the table below instead.
+
+1. Resource tab: select the Databricks workspace, ADLS account or Key Vault, and the appropriate target subresource.
+
+![Resource tab — Azure portal](https://learn.microsoft.com/en-us/azure/azure-relay/media/private-link-service/create-private-endpoint-resource-page.png)
+
+2. Virtual Network tab: select the approved endpoint VNet and non-delegated PE subnet, not the dedicated Databricks host/container subnets.
+
+![Virtual network tab — Azure portal](https://learn.microsoft.com/en-us/azure/azure-relay/media/private-link-service/create-private-endpoint-virtual-network-page.png)
+
+3. DNS tab: select the centrally managed zone corresponding to the service. Check the zone group and A record after deployment.
+
+![DNS tab — Azure portal](https://learn.microsoft.com/en-us/azure/azure-relay/media/private-link-service/create-private-endpoint-dns-page.png)
 
 Azure portal > Private endpoints > Create > Basics: approved subscription, resource group and region. Resource: select target resource and subresource. Virtual network: select non-delegated endpoint subnet. DNS: integrate with approved central private DNS zone (avoid duplicate zones). Review + create; approve connection on target if required.
 
@@ -256,6 +274,12 @@ Validate from enterprise client and actual compute using nslookup on original se
 | NCC | Security > Network connectivity configurations; create regional NCC, attach workspace, add endpoint rule | Approve connection on target Azure resource; verify established status and serverless connectivity |
 | SCIM | Entra admin center > Enterprise applications > approved SCIM app > Provisioning; test connection and scope assigned groups | Review provisioning logs, verify account group membership and test removal in DEV |
 
+#### Account-level workspace permissions — actual Databricks UI
+
+![Databricks Add workspace permissions](https://learn.microsoft.com/azure/databricks/_static/images/identity/add-workspace-permissions.png)
+
+[Source: identity best practices](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/best-practices). Select the existing synchronized account group and assign the workspace role approved for its persona. Workspace access is distinct from catalog privileges, compute permissions and Azure RBAC.
+
 Use the account-level SCIM configuration as the proposed reference; confirm the actual existing connector scope before changing anything. Keep credentials out of documentation. Workspace admins, account admins and metastore admins are distinct roles. Use least privilege and approved group assignments; do not grant account administrator to ordinary developers.
 
 Official references: [Identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/), [SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/), [Unity Catalog setup](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/setup-uc), [Serverless Private Link](https://learn.microsoft.com/en-us/azure/databricks/security/network/serverless-network-security/serverless-private-link).
@@ -269,7 +293,7 @@ Account console > Workspaces: inspect workspace region, identity federation and 
 
 #### Official identity provisioning walkthrough
 
-[Microsoft Learn: Configure SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad). Account console > Security > Identity provider setup > generate SCIM token. In Entra Enterprise applications, add the Azure Databricks SCIM Provisioning Connector, configure automatic provisioning with the account URL and secret token, test connection, scope approved identities and verify provisioning logs. Never publish the token. Automatic identity management is a separate alternative; verify the existing identity model before changing it. No official SCIM form image has been verified for embedding.
+[Microsoft Learn: Configure SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad). Account console > Security > Identity provider setup > generate SCIM token. In Entra Enterprise applications, add the Azure Databricks SCIM Provisioning Connector, configure automatic provisioning with the account URL and secret token, test connection, scope approved identities and verify provisioning logs. Never publish the token. Automatic identity management is a separate alternative; verify the existing identity model before changing it. A generic Entra provisioning screen is included below; a Databricks-specific SCIM form remains unverified.
 
 
 
@@ -283,12 +307,22 @@ Account console > Workspaces: inspect workspace region, identity federation and 
 | Job compute | Jobs & Pipelines > job > edit compute and Run as; use approved job policy and service principal | Test execution identity, data grants and support permissions independently |
 | Unity Catalog RBAC | Catalog Explorer > catalog/schema/table > Permissions > Grant; use account groups and least privilege | Verify USE CATALOG, USE SCHEMA and object privileges; test denied PROD data access |
 | ABAC | Define governed tag and assignment rights; classify columns; create compatible masking/filter UDF; configure policy at approved scope | Test tagged and untagged objects, included and excluded principals; confirm base grants and supported compute |
-| Serverless usage | Account console > usage policies; create cost tags and assign approved principals | Confirm attribution in system.billing.usage; budgets and alerts are separate, not hard caps |
+| Serverless usage | Workspace Settings > Compute > Serverless usage policies > Manage; create cost tags and assign approved principals | Confirm attribution in system.billing.usage; budgets and alerts are separate, not hard caps |
 | SQL warehouses | SQL Warehouses > create/edit > permissions; configure size and auto-stop, grant CAN USE | Test authorized analyst access and denied unauthorized access |
 
 Do not confuse workspace entitlements, compute ACLs, job run-as permissions and Unity Catalog privileges. They are independent controls. Support operators should receive only the job permissions required for their duties; job output and logs may contain sensitive information. Use the existing team onboarding matrix for DEV/QA/PROD and preserve production data isolation.
 
 Official references: [Compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies), [ABAC](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/), [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
+
+#### Entra application provisioning — official portal screens
+
+![Microsoft Entra enterprise applications gallery](https://learn.microsoft.com/en-us/entra/identity/users/media/domains-manage/enterprise-apps.png)
+
+[Source: enterprise application group assignment](https://learn.microsoft.com/en-us/entra/identity/users/groups-saasapps). Locate the approved Databricks SCIM enterprise application. Assign approved groups under Users and groups.
+
+![Microsoft Entra provisioning credentials example](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/media/plan-auto-user-provisioning/userprovisioning-admincredentials.png)
+
+[Source: automatic provisioning planning](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/plan-auto-user-provisioning). This is a generic Entra provisioning screen, not the Databricks-specific connector. Use the Databricks Account SCIM URL and token instead of the sample credentials; test connectivity, scope approved assignments, verify attribute mappings and provisioning logs.
 
 Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confirm whether existing connector is account-level before changing it. Entra admin center > Enterprise applications > approved Databricks SCIM application > Provisioning: configure approved SCIM endpoint and credential, test connection, scope to assigned users/groups, start provisioning and review logs. Users and groups > Add assignment: select approved groups. Avoid duplicate provisioning mechanisms and protect/rotate provisioning credentials. Account console > User management: verify synchronized identities; Workspaces > selected workspace > Permissions: assign approved account groups as users or admins. Workspace Settings > Identity and access: verify entitlements. SSO is authentication, SCIM is provisioning, workspace assignment is authorization.
 
@@ -320,19 +354,57 @@ Source: [Microsoft Learn ABAC tutorial](https://learn.microsoft.com/en-us/azure/
 
 ![Official masking function selection](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-clm-masking-function.png)
 
-Validate as a restricted user and an approved exempt user with base SELECT privileges. For row filtering follow the official tutorial's row-filter section; its individual images could not be retrieved in this verification pass. GitHub browser rendering has not been tested.
+Validate as a restricted user and an approved exempt user with base SELECT privileges. For row filtering, use the following actual UI sequence from the same official ABAC tutorial.
+
+1. Catalog > Policies > New policy > Row filter. Choose the approved group and catalog/schema scope.
+
+![ABAC row filter principals and scope](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-rlf-principals-and-scope.png)
+
+2. Select the approved Boolean SQL UDF; true retains a row and false hides it.
+
+![ABAC row filter function](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-rlf-row-filter-function.png)
+
+3. Test the function against approved synthetic inputs.
+
+![ABAC row filter function test](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-rlf-function-test.png)
+
+4. Map the function parameter using governed column tags, then create the policy.
+
+![ABAC row filter parameter mapping](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-rlf-map-function-parameters.png)
+
+Run positive and negative SQL tests using distinct group members; verify that base grants still determine whether a user can query the table. GitHub browser rendering has not been tested.
 
 
 #### Official illustrated ABAC lab
 
-[Microsoft Learn: Configure ABAC tutorial (actual UI screenshots)](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/abac/tutorial) — use the governed tag creation screenshot and follow the sample table and policy exercise. [Tag assignment dialog screenshots](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/tags) show governed and system tags. In Catalog > Govern > Governed Tags, create a test classification tag with allowed values. Delegate ASSIGN to stewards and APPLY TAG on approved objects; separate policy ownership from classification. Validate masks and filters with included and excluded test identities. [Governed tag permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/manage-permissions). Screenshots are linked at their official source; direct image URLs have not been verified.
+[Microsoft Learn: Configure ABAC tutorial (actual UI screenshots)](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/abac/tutorial) — use the governed tag creation screenshot and follow the sample table and policy exercise. [Tag assignment dialog screenshots](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/tags) show governed and system tags. In Catalog > Govern > Governed Tags, create a test classification tag with allowed values. Delegate ASSIGN to stewards and APPLY TAG on approved objects; separate policy ownership from classification. Validate masks and filters with included and excluded test identities. [Governed tag permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/manage-permissions). The direct row-filter, masking and tag image URLs are embedded above.
 
 
 #### Official external location creation screen
 
 ![Create external location — Microsoft Learn](https://learn.microsoft.com/en-us/azure/databricks/_static/images/getting-started/starter-journey/azure/external_location_form.png)
 
-[Image source and full workflow](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). Create the access connector and managed identity, assign storage data permissions at approved scope, create the storage credential, then select it in this form. Test the connection before granting users access. Other governance screens remain unverified.
+[Image source and full workflow](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). Create the access connector and managed identity, assign storage data permissions at approved scope, create the storage credential, then select it in this form. Test the connection before granting users access. Additional Access Connector, IAM and ABAC screenshots are included in this lab.
+
+#### Access Connector and Azure IAM — official portal screens
+
+![Access Connector managed identity configuration](https://learn.microsoft.com/en-us/azure/databricks/_static/images/unity-catalog/access-connector-managed-id.png)
+
+[Source: connect ADLS to Unity Catalog](https://learn.microsoft.com/en-us/azure/databricks/connect/unity-catalog/cloud-storage/storage-credentials). Enable the approved managed identity and record the connector Azure resource ID.
+
+Open the target ADLS resource or container > Access control (IAM) > Add role assignment.
+
+![Azure IAM add role assignment menu](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/shared/add-role-assignment-menu.png)
+
+![Azure IAM role selection](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/shared/roles.png)
+
+Select Storage Blob Data Contributor at the approved scope. For a single container, use Storage Blob Delegator at account scope plus Storage Blob Data Contributor at container scope, as documented. For file events, review separate queue and Event Grid permissions rather than granting unnecessary broad roles.
+
+![Azure IAM Members tab](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/shared/members.png)
+
+![Azure IAM managed identity selection](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/role-assignments-portal/select-managed-identity.png)
+
+[Source: Azure RBAC role assignments](https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-portal). The role/identity shown in the generic example is not our required role. Choose the Access Connector's managed identity, review and assign. Next use the connector resource ID in Catalog > Create a credential > Azure Managed Identity.
 
 Azure portal > Access Connector for Azure Databricks > Create: select region and managed identity. Storage account/container > Access control (IAM) > Add role assignment: grant connector identity the required Storage Blob Data role at the narrowest supported scope. Configure network reachability separately. In Catalog Explorer create storage credential using connector resource ID, then external location using approved abfss URL and credential. Assign catalogs to workspaces as required. Grant account groups only necessary privileges.
 
@@ -375,7 +447,13 @@ Workspace > Compute > Policies > Create policy: choose policy family or custom d
 ```
 Assign CAN USE to approved groups; remove unrestricted cluster creation where appropriate. For shared all-purpose compute choose Standard access mode where compatible; Dedicated is for approved workloads. Job compute uses a separate policy and run-as identity; verify startup, library compatibility, permissions and termination. For SQL warehouses configure size, auto-stop and CAN USE separately.
 
-For serverless, account console > usage policies (formerly budget policies): create policy with cost attribution tags and assign authorized principals. Select applicable policy on supported workloads. Usage policies attribute cost, not hard spending caps. Configure budgets/alerts separately and validate attribution in system.billing.usage. [Usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
+For serverless, workspace Settings > Compute > Serverless usage policies > Manage > Create: configure cost attribution tags and workspace availability. These are account-level resources administered through workspace settings. On the policy Permissions tab, grant User to approved groups and Manager only to delegated administrators. Select applicable policy on supported workloads. Usage policies attribute cost, not hard spending caps. Configure budgets/alerts separately and validate attribution in system.billing.usage. [Usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
+
+#### Serverless usage policy — actual Databricks UI
+
+![Create serverless usage policy](https://learn.microsoft.com/en-us/azure/databricks/_static/images/serverless-compute/usage-policy-ui.png)
+
+[Source: serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies). Workspace admin: select approved workspace bindings and cost tags (for example BU and environment). Grant access to the appropriate team and ensure existing workloads are explicitly updated. This feature is documented as Public Preview; confirm availability. For budget alerts, account console > Usage > Budgets > Create budget. [Official budget guide](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
 
 ### Lab 7 — Automation and operational acceptance
 
@@ -388,8 +466,18 @@ Use Terraform modules for workspace, VNet/subnets, private endpoints, DNS zone g
 Capture positive/negative tests for DNS, private UI login, classic/serverless storage, Oracle connectivity, workspace assignments, UC grants/masks, compute restrictions, job run-as and billing tags. Review Azure Monitor, firewall logs and Databricks audit/system tables. For rollback, restore approved prior configuration via reviewed IaC change; avoid deleting shared DNS zones or endpoints.
 
 ### Visual completion checklist
-Pending original portal mock-up images: workspace Basics/Networking; private endpoint Resource/Networking/DNS; private DNS zone links and resolver; account workspace/identity/metastore/NCC; Entra SCIM; workspace entitlements; Access Connector IAM and UC credentials; governed tags and ABAC; classic compute policy and permissions; serverless usage policy and budgets. Existing Oracle mock-ups remain unchanged. Navigation labels are indicative and must be checked against current tenant UI.
 
+| Lab | Official visual coverage | Remaining specific screens |
+|---|---|---|
+| 1 | VNet and subnet | Databricks workspace Basics and Networking |
+| 2 | Private endpoint wizard (generic Azure service), private DNS zone/link, resolver endpoints/ruleset, peering | Databricks-specific endpoint wizard |
+| 3 | NCC established endpoint and account workspace assignment | NCC creation and attachment, metastore assignment |
+| 4 | Entra gallery and generic provisioning, Databricks workspace permissions | Databricks-specific SCIM credential screen and workspace entitlements |
+| 5 | Access Connector identity, IAM, external location, governed tags, ABAC masks and row filters | UC storage credential and privilege grant dialogs |
+| 6 | Compute creation, policy compliance and serverless usage policy | Classic policy editing and permission screens; budget creation |
+| 7 | Written operational gates | Live execution evidence (not tested) |
+
+Images are vendor documentation examples, not client infrastructure or deployment evidence. GitHub inline rendering has not yet been verified.
 
 ### Official screenshot-based practice references
 
@@ -397,4 +485,4 @@ Pending original portal mock-up images: workspace Basics/Networking; private end
 - [Connect ADLS to Unity Catalog — illustrated external location form](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure): follow the Access Connector, managed identity, IAM, storage credential and external location sequence. The official external location screenshot shows storage type, URL and credential selection.
 - [Account-level Entra SCIM configuration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad): verified written instructions for Security > Identity provider setup and Entra enterprise application provisioning; screenshot not confirmed.
 
-These links point to vendor documentation containing the indicated visual references or written steps. Existing mock-ups remain illustrative; direct screenshot embedding and browser validation are pending.
+These links point to vendor documentation containing the indicated visual references or written steps. Existing mock-ups remain illustrative; official screenshot links are embedded above. Browser rendering still needs verification.
