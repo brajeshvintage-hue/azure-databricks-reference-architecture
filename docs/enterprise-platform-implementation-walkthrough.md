@@ -153,3 +153,67 @@ Discussed: foundation, networking, workspace provisioning, private endpoints, DN
 - [Unity Catalog](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/)
 - [Compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies)
 - [System tables](https://learn.microsoft.com/en-us/azure/databricks/admin/system-tables/)
+
+
+## Hands-on platform engineering labs
+
+The following field-level portal references are illustrative, not captured screenshots. Use placeholders throughout. Execute in DEV first; obtain change approval before QA/PROD. Record evidence and rollback steps.
+
+### Lab 1 — Workspace provisioning
+Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
+
+### Lab 2 — Private endpoints and DNS
+Azure portal > Private endpoints > Create > Basics: approved subscription, resource group and region. Resource: select target resource and subresource. Virtual network: select non-delegated endpoint subnet. DNS: integrate with approved central private DNS zone (avoid duplicate zones). Review + create; approve connection on target if required.
+
+| Target | Subresource | Private DNS zone |
+|---|---|---|
+| Databricks workspace UI/API | databricks_ui_api | privatelink.azuredatabricks.net |
+| Regional browser authentication | browser_authentication | privatelink.azuredatabricks.net |
+| ADLS Gen2 | dfs | privatelink.dfs.core.windows.net |
+| ADLS blob | blob | privatelink.blob.core.windows.net |
+| Key Vault | vault | privatelink.vaultcore.azure.net |
+
+Azure portal > Private DNS zones > Create > select zone name above. Virtual network links > Add > choose DNS-consuming VNet or resolver VNet according to central DNS design; disable auto-registration for Private Link zones. Private endpoint > DNS configuration: verify zone group and A record. For hybrid DNS, configure conditional forwarding via the enterprise DNS service to Azure DNS Private Resolver inbound endpoint; configure outbound forwarding rules for on-premises names as needed. Do not forward on-premises queries directly to Azure's platform DNS address.
+
+Validate from enterprise client and actual compute using nslookup on original service FQDN, then HTTPS or storage API access. Check private address resolution, endpoint approval, peering, effective routes, firewall logs and application authorization. A private endpoint does not itself disable public access. Keep regional browser authentication endpoint lifecycle independent of disposable workspaces.
+
+### Lab 3 — Account console and NCC
+Account console > Workspaces: inspect workspace region, identity federation and metastore assignment. Security > Network connectivity configurations > Add: choose regional NCC and name; attach to same-region workspace. NCC > Private endpoint rules > Add: enter target storage resource ID and dfs/blob subresource as required. Azure storage > Networking > Private endpoint connections: approve. Verify established state and test from serverless compute. Do not confuse NCC endpoints with customer VNet endpoints.
+
+### Lab 4 — Entra SCIM and team onboarding
+Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confirm whether existing connector is account-level before changing it. Entra admin center > Enterprise applications > approved Databricks SCIM application > Provisioning: configure approved SCIM endpoint and credential, test connection, scope to assigned users/groups, start provisioning and review logs. Users and groups > Add assignment: select approved groups. Avoid duplicate provisioning mechanisms and protect/rotate provisioning credentials. Account console > User management: verify synchronized identities; Workspaces > selected workspace > Permissions: assign approved account groups as users or admins. Workspace Settings > Identity and access: verify entitlements. SSO is authentication, SCIM is provisioning, workspace assignment is authorization.
+
+Use the [team onboarding guide](development-team-onboarding.md) for development, admin, governance, business, support and deployment personas. DEV/QA approved data access; PROD development group has no direct data grants or storage data-plane roles, and deployments run through separately authorized identities. Azure resource Reader does not imply data access. For ADF assign scoped Azure roles; distinguish authoring, monitoring, deployment and runtime managed identity permissions. Validate inherited roles and group memberships, including indirect access.
+
+### Lab 5 — Access Connector and Unity Catalog
+Azure portal > Access Connector for Azure Databricks > Create: select region and managed identity. Storage account/container > Access control (IAM) > Add role assignment: grant connector identity the required Storage Blob Data role at the narrowest supported scope. Configure network reachability separately. In Catalog Explorer create storage credential using connector resource ID, then external location using approved abfss URL and credential. Assign catalogs to workspaces as required. Grant account groups only necessary privileges.
+
+```sql
+GRANT USE CATALOG ON CATALOG dev TO `grp-dev-engineers`;
+GRANT USE SCHEMA ON SCHEMA dev.ingestion TO `grp-dev-engineers`;
+GRANT SELECT, MODIFY ON TABLE dev.ingestion.sample TO `grp-dev-engineers`;
+SHOW GRANTS ON TABLE dev.ingestion.sample;
+```
+
+For ABAC: account governance administrator defines governed tags and delegates assignment; steward classifies columns; engineer creates and tests compatible SQL UDFs; authorized policy administrator creates row-filter or column-mask policy at appropriate catalog/schema/table scope using governed-tag conditions and principal scope. Validate supported compute/runtime and feature availability. Test as an ordinary authorized user and an excluded/unauthorized user. ABAC masking/filtering does not substitute for base SELECT grants. [ABAC policies](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/policies).
+
+### Lab 6 — Classic compute policies and serverless usage
+Workspace > Compute > Policies > Create policy: choose policy family or custom definition. Example classic policy fragment (merge with approved runtime, VM and access-mode constraints):
+```json
+{
+  "autotermination_minutes": {"type":"fixed","value":20},
+  "autoscale.max_workers": {"type":"range","maxValue":8},
+  "custom_tags.CostCenter": {"type":"fixed","value":"EXAMPLE"}
+}
+```
+Assign CAN USE to approved groups; remove unrestricted cluster creation where appropriate. For shared all-purpose compute choose Standard access mode where compatible; Dedicated is for approved workloads. Job compute uses a separate policy and run-as identity; verify startup, library compatibility, permissions and termination. For SQL warehouses configure size, auto-stop and CAN USE separately.
+
+For serverless, account console > usage policies (formerly budget policies): create policy with cost attribution tags and assign authorized principals. Select applicable policy on supported workloads. Usage policies attribute cost, not hard spending caps. Configure budgets/alerts separately and validate attribution in system.billing.usage. [Usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
+
+### Lab 7 — Automation and operational acceptance
+Use Terraform modules for workspace, VNet/subnets, private endpoints, DNS zone groups/links, access connector, role assignments and supported Databricks account/workspace resources. Separate AzureRM, Databricks account and workspace provider configurations; use federated CI identities and protected remote state. Run fmt, validate, plan, peer review, approved apply and post-deployment tests. Never store credentials in code or state unnecessarily. Validate provider versions and resource support before implementation.
+
+Capture positive/negative tests for DNS, private UI login, classic/serverless storage, Oracle connectivity, workspace assignments, UC grants/masks, compute restrictions, job run-as and billing tags. Review Azure Monitor, firewall logs and Databricks audit/system tables. For rollback, restore approved prior configuration via reviewed IaC change; avoid deleting shared DNS zones or endpoints.
+
+### Visual completion checklist
+Pending original portal mock-up images: workspace Basics/Networking; private endpoint Resource/Networking/DNS; private DNS zone links and resolver; account workspace/identity/metastore/NCC; Entra SCIM; workspace entitlements; Access Connector IAM and UC credentials; governed tags and ABAC; classic compute policy and permissions; serverless usage policy and budgets. Existing Oracle mock-ups remain unchanged. Navigation labels are indicative and must be checked against current tenant UI.
