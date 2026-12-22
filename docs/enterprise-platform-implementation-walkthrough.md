@@ -160,11 +160,28 @@ Discussed: foundation, networking, workspace provisioning, private endpoints, DN
 The following field-level portal references are illustrative, not captured screenshots. Use placeholders throughout. Execute in DEV first; obtain change approval before QA/PROD. Record evidence and rollback steps.
 
 ### Lab 1 — Workspace provisioning
+
+#### Official Azure portal screens
+
+![Create virtual network — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/create-virtual-network-basics.png)
+
+![Edit subnet — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/subnet-ipv4-space.png)
+
+[Image source](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal). These are vendor sample values, not enterprise network addresses. Create two dedicated subnets using approved address ranges, then follow [VNet injection](https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/vnet-inject) to select the VNet and subnets in the workspace Networking tab. The workspace-specific creation screenshot is not yet verified.
+
 Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
 
 ### Lab 2 — Private endpoints and DNS
 
-![Illustrative Azure portal configuration panels for Private Link and DNS](../diagrams/private-link-dns-portal-mockups.svg)
+#### Official Azure portal screens
+
+![Create private DNS zone — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/create-private-zone.png)
+
+![Add virtual network link — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/dns-add-virtual-network-link.png)
+
+[Image source](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal). Use the service-specific Private Link zone rather than the sample zone; leave VM auto-registration off for Private Link zones. Follow [Databricks inbound Private Link](https://learn.microsoft.com/en-us/azure/databricks/security/network/front-end/front-end-private-connect) for UI/API and browser authentication endpoints, and [resolver deployment](https://learn.microsoft.com/en-us/azure/private-link/tutorial-dns-on-premises-private-resolver) for on-premises resolution. Dedicated endpoint and resolver screenshots remain unverified.
+
+
 
 [Open the full-size portal mock-up](../diagrams/private-link-dns-portal-mockups.svg). These are recreated field-level illustrations, not actual screenshots. For centralized DNS, link the resolver VNet and any directly resolving VNets as required by the DNS design. For browser authentication, use the designated regional authentication workspace and select the browser_authentication subresource instead of databricks_ui_api.
 
@@ -184,7 +201,13 @@ Validate from enterprise client and actual compute using nslookup on original se
 
 ### Lab 3 — Account console and NCC
 
-![Illustrative Databricks account console and Entra SCIM configuration panels](../diagrams/databricks-account-console-mockups.svg)
+#### Official Databricks account console
+
+![Account console — Microsoft Learn](https://learn.microsoft.com/en-us/azure/databricks/_static/images/administration-guide/account-console-azure.png)
+
+[Image source](https://learn.microsoft.com/en-us/azure/databricks/admin/admin-concepts). The vendor capture uses older navigation labels; follow current documentation for Security > Network connectivity configurations and Catalog > metastore. [NCC and storage configuration](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). Specific NCC and SCIM screenshots remain unverified.
+
+
 
 [Open full-size mock-ups](../diagrams/databricks-account-console-mockups.svg). These are recreated field-level illustrations, not actual screenshots; labels and available settings vary by tenant.
 
@@ -205,7 +228,6 @@ Account console > Workspaces: inspect workspace region, identity federation and 
 
 ### Lab 4 — Entra SCIM and team onboarding
 
-![Workspace administration, governance and compute portal illustrations](../diagrams/databricks-workspace-admin-mockups.svg)
 
 [Open full-size configuration panels](../diagrams/databricks-workspace-admin-mockups.svg). Illustrative mock-ups, not live screenshots. Labs 4–6 share these panels; navigation labels may vary.
 
@@ -229,6 +251,13 @@ Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confir
 Use the [team onboarding guide](development-team-onboarding.md) for development, admin, governance, business, support and deployment personas. DEV/QA approved data access; PROD development group has no direct data grants or storage data-plane roles, and deployments run through separately authorized identities. Azure resource Reader does not imply data access. For ADF assign scoped Azure roles; distinguish authoring, monitoring, deployment and runtime managed identity permissions. Validate inherited roles and group memberships, including indirect access.
 
 ### Lab 5 — Access Connector and Unity Catalog
+
+#### Official external location creation screen
+
+![Create external location — Microsoft Learn](https://learn.microsoft.com/en-us/azure/databricks/_static/images/getting-started/starter-journey/azure/external_location_form.png)
+
+[Image source and full workflow](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). Create the access connector and managed identity, assign storage data permissions at approved scope, create the storage credential, then select it in this form. Test the connection before granting users access. Other governance screens remain unverified.
+
 Azure portal > Access Connector for Azure Databricks > Create: select region and managed identity. Storage account/container > Access control (IAM) > Add role assignment: grant connector identity the required Storage Blob Data role at the narrowest supported scope. Configure network reachability separately. In Catalog Explorer create storage credential using connector resource ID, then external location using approved abfss URL and credential. Assign catalogs to workspaces as required. Grant account groups only necessary privileges.
 
 ```sql
