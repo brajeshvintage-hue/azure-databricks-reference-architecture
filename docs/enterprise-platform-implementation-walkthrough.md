@@ -163,6 +163,11 @@ The following field-level portal references are illustrative, not captured scree
 Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
 
 ### Lab 2 — Private endpoints and DNS
+
+![Illustrative Azure portal configuration panels for Private Link and DNS](../diagrams/private-link-dns-portal-mockups.svg)
+
+[Open the full-size portal mock-up](../diagrams/private-link-dns-portal-mockups.svg). These are recreated field-level illustrations, not actual screenshots. For centralized DNS, link the resolver VNet and any directly resolving VNets as required by the DNS design. For browser authentication, use the designated regional authentication workspace and select the browser_authentication subresource instead of databricks_ui_api.
+
 Azure portal > Private endpoints > Create > Basics: approved subscription, resource group and region. Resource: select target resource and subresource. Virtual network: select non-delegated endpoint subnet. DNS: integrate with approved central private DNS zone (avoid duplicate zones). Review + create; approve connection on target if required.
 
 | Target | Subresource | Private DNS zone |
