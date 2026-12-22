@@ -228,6 +228,11 @@ Account console > Workspaces: inspect workspace region, identity federation and 
 
 ### Lab 4 — Entra SCIM and team onboarding
 
+#### Official identity provisioning walkthrough
+
+[Microsoft Learn: Configure SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad). Account console > Security > Identity provider setup > generate SCIM token. In Entra Enterprise applications, add the Azure Databricks SCIM Provisioning Connector, configure automatic provisioning with the account URL and secret token, test connection, scope approved identities and verify provisioning logs. Never publish the token. Automatic identity management is a separate alternative; verify the existing identity model before changing it. No official SCIM form image has been verified for embedding.
+
+
 
 [Open full-size configuration panels](../diagrams/databricks-workspace-admin-mockups.svg). Illustrative mock-ups, not live screenshots. Labs 4–6 share these panels; navigation labels may vary.
 
@@ -251,6 +256,11 @@ Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confir
 Use the [team onboarding guide](development-team-onboarding.md) for development, admin, governance, business, support and deployment personas. DEV/QA approved data access; PROD development group has no direct data grants or storage data-plane roles, and deployments run through separately authorized identities. Azure resource Reader does not imply data access. For ADF assign scoped Azure roles; distinguish authoring, monitoring, deployment and runtime managed identity permissions. Validate inherited roles and group memberships, including indirect access.
 
 ### Lab 5 — Access Connector and Unity Catalog
+
+#### Official illustrated ABAC lab
+
+[Microsoft Learn: Configure ABAC tutorial (actual UI screenshots)](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/abac/tutorial) — use the governed tag creation screenshot and follow the sample table and policy exercise. [Tag assignment dialog screenshots](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/tags) show governed and system tags. In Catalog > Govern > Governed Tags, create a test classification tag with allowed values. Delegate ASSIGN to stewards and APPLY TAG on approved objects; separate policy ownership from classification. Validate masks and filters with included and excluded test identities. [Governed tag permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/manage-permissions). Screenshots are linked at their official source; direct image URLs have not been verified.
+
 
 #### Official external location creation screen
 
@@ -302,6 +312,11 @@ Assign CAN USE to approved groups; remove unrestricted cluster creation where ap
 For serverless, account console > usage policies (formerly budget policies): create policy with cost attribution tags and assign authorized principals. Select applicable policy on supported workloads. Usage policies attribute cost, not hard spending caps. Configure budgets/alerts separately and validate attribution in system.billing.usage. [Usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
 
 ### Lab 7 — Automation and operational acceptance
+
+#### Operational acceptance gates
+
+Record Terraform plan review, approved deployment identity, workspace network and DNS checks, SCIM synchronization, compute policy enforcement, Unity Catalog positive and negative access tests, and serverless billing attribution. Store sanitized evidence per environment; do not store secrets or actual network addresses. Mark each gate PASS, FAIL or NOT TESTED. Do not claim deployment acceptance until all mandatory gates pass.
+
 Use Terraform modules for workspace, VNet/subnets, private endpoints, DNS zone groups/links, access connector, role assignments and supported Databricks account/workspace resources. Separate AzureRM, Databricks account and workspace provider configurations; use federated CI identities and protected remote state. Run fmt, validate, plan, peer review, approved apply and post-deployment tests. Never store credentials in code or state unnecessarily. Validate provider versions and resource support before implementation.
 
 Capture positive/negative tests for DNS, private UI login, classic/serverless storage, Oracle connectivity, workspace assignments, UC grants/masks, compute restrictions, job run-as and billing tags. Review Azure Monitor, firewall logs and Databricks audit/system tables. For rollback, restore approved prior configuration via reviewed IaC change; avoid deleting shared DNS zones or endpoints.
