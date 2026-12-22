@@ -37,6 +37,16 @@ Use Microsoft Entra admin center > Identity > Groups > All groups > New group. S
 
 Record owners, group object IDs, requested resource scopes, approved expiry, environment, data classification and reviewer. Apply Conditional Access, MFA and approved device/network conditions as appropriate. Do not assign administrative access simply because a user is a developer.
 
+### Portal walkthrough — Entra group creation
+
+![Create Entra security group](https://learn.microsoft.com/en-us/entra/fundamentals/media/how-to-manage-groups/new-group.png)
+
+![Add approved group members](https://learn.microsoft.com/en-us/entra/fundamentals/media/how-to-manage-groups/add-members.png)
+
+![Review group membership and owners](https://learn.microsoft.com/en-us/entra/fundamentals/media/how-to-manage-groups/groups-members-owners.png)
+
+[Official Entra group administration](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups).
+
 ## 2.1 Enterprise team and persona access model
 
 Development teams are only one persona. Maintain a separate approved Entra security group (or enterprise role eligibility group) per team, business unit and environment. The group names below are original examples, not actual organization identifiers. An eligibility group can drive the approved assignment workflow where a product-specific admin role cannot be assigned directly to a group. Privileged identities must be reviewed independently of ordinary user groups.
@@ -126,7 +136,29 @@ In Azure portal, navigate to the target resource or resource group > Access cont
 | Members | grp-data-dev-engineer | grp-data-prod-observer |
 | Scope | Dedicated DEV ADF resource group; avoid wider subscription access | Specific factory or monitoring resource only |
 
+### Portal walkthrough — role assignment
+
+![Add an Azure IAM role assignment](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/shared/add-role-assignment-menu.png)
+
+![Select the Azure role](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/shared/roles.png)
+
+![Choose the Entra group or managed identity](https://learn.microsoft.com/en-us/azure/role-based-access-control/media/shared/members.png)
+
+[Official Azure role assignment walkthrough](https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-portal).
+
 **ADF:** Microsoft documents the Data Factory Contributor role for authoring and managing factory child resources. Scope it to a dedicated nonproduction resource group if resource-group-level permissions are required; avoid co-locating unrelated resources there. For QA choose approved authoring or monitoring permissions depending on responsibilities. Configure Git integration and use feature branches with reviewed pull requests. Keep production publish/deploy permissions on the protected deployment identity, not human engineering groups. Do not treat Reader as permission to execute pipelines. Monitor pipeline status using an approved narrowly scoped view; check whether run inputs/outputs/logs expose sensitive data. Restrict or sanitize the monitoring surface if necessary.
+
+**ADF runtime security:** Authoring and pipeline execution can allow a user to indirectly act with an attached factory managed identity. Use independently scoped DEV/QA identities; never attach an unrestricted production identity to a development factory. Restrict production pipeline edits, invocation, linked-service changes and identity assignment. [Factory managed identity security](https://learn.microsoft.com/en-us/azure/data-factory/data-factory-service-identity).
+
+If an approved workload requires a user-assigned managed identity rather than the baseline system-assigned identity, the following official portal screens show the optional credential configuration:
+
+![ADF user-assigned managed identity](https://learn.microsoft.com/en-us/azure/data-factory/media/credentials/uami-azure-portal.png)
+
+![Create an ADF credential](https://learn.microsoft.com/en-us/azure/data-factory/media/credentials/user-assigned-credential-configuration.png)
+
+![Select the credential in a linked service](https://learn.microsoft.com/en-us/azure/data-factory/media/credentials/linked-service-credential-configuration.png)
+
+[Official ADF credentials procedure](https://learn.microsoft.com/en-us/azure/data-factory/credentials?tabs=data-factory).
 
 **ADLS:** Do not give humans management Contributor on storage simply to browse files. For approved nonproduction direct file access, assign Storage Blob Data Reader or Storage Blob Data Contributor on the required container, only if direct access is a stated requirement. For path-level access use the approved ADLS ACL model; broader RBAC data grants can override ACL restrictions. For Unity Catalog-governed data prefer UC rather than direct storage permissions. No production storage data role, ACL, account key, SAS, secret access or alternative identity that can bypass the restriction. Azure Reader may show resource metadata; it is not blob data authorization.
 
@@ -134,11 +166,39 @@ In Azure portal, navigate to the target resource or resource group > Access cont
 
 ## 4. Databricks account and workspace access
 
-1. In the account console, verify identity federation, metastore attachment and the approved identity provisioning mechanism. Use automatic identity management or account-level SCIM according to enterprise configuration (do not duplicate provisioning paths for the same groups).
+1. Verify identity federation, regional metastore assignment and the existing Microsoft Entra ID account-level SCIM connector. This reference implementation uses SCIM. Reuse the working connector rather than creating a separate connector per workspace. If a new account defaults to automatic identity management, confirm the intended provisioning design before configuring SCIM; do not run overlapping provisioning mechanisms for the same identities.
 2. Assign the appropriate account groups to DEV/QA workspaces, and the PROD observer group to the production workspace only if operational workspace access is necessary. Select User access, not workspace Admin.
-3. In workspace Settings > Identity and access, inspect group membership and assign required entitlements. For example, allow workspace access and, only if needed, Databricks SQL access. Remove unrestricted compute creation from broad groups where appropriate; check additive entitlements inherited from other groups.
+3. In workspace Settings > Identity and access, assign explicit entitlements for each group. Workspace access and Databricks SQL access are distinct; choose only what the persona needs. Do not grant unrestricted classic compute creation. Review effective entitlements across all group memberships, including migrated workspace-local clone groups.
 4. Assign workspace object permissions separately: approved DEV folders and jobs, QA folders and jobs, production monitoring only. No CAN MANAGE RUN on production jobs for human groups under this baseline.
 5. Inspect default workspace catalog and its grants, including broad account/workspace groups, ownership and inherited grants. Ensure production data is not reachable through these defaults.
+
+### 4.1 Account SCIM onboarding — Entra ID to Databricks
+
+| Owner | Portal action | Expected result |
+|---|---|---|
+| Databricks account admin | Account console > Security > Identity provider setup > Identity provider sync (SCIM). If setting up a connector for the first time, generate the SCIM token and securely transfer the account SCIM URL and token to IAM. | Account-level endpoint and dedicated provisioning credential |
+| Entra application admin | Enterprise applications > New application > Azure Databricks SCIM Provisioning Connector (or reuse existing) > Provisioning. Configure automatic provisioning with the account SCIM URL and secret token; test the connection and save. | Authorization test succeeds |
+| Entra application admin | Assign approved security groups via Users and groups; verify mappings and provisioning scope; enable provisioning. Review application assignment settings with IAM. | Users and groups enter the account during synchronization |
+| Identity/platform engineer | Review Entra provisioning logs and Databricks account User management. Confirm direct group membership and successful sync. | Account groups available for workspace assignment |
+| Workspace administrator | Assign approved groups to the target workspace; select required entitlements and then object-level permissions. | Access limited to intended workspace and workload |
+
+Do not put the SCIM token into a repository or a screenshot. The connector does not automatically synchronize nested groups or service principals; explicitly scope the required direct-member groups and provision workload service principals through the approved separate process. Verify SCIM credential rotation, failed operations, and offboarding propagation. Existing legacy workspace-level connectors require a controlled migration, not abrupt removal of application assignments.
+
+![Enterprise applications — Microsoft Entra](https://learn.microsoft.com/en-us/entra/identity/users/media/domains-manage/enterprise-apps.png)
+
+![Generic Entra provisioning configuration](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/media/plan-auto-user-provisioning/userprovisioning-admincredentials.png)
+
+![Inspect Entra provisioning logs](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/media/howto-download-logs/provisioning-logs-download-options.png)
+
+Sources: [account SCIM setup](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad), [enterprise app assignment](https://learn.microsoft.com/en-us/entra/identity/users/groups-saasapps), [generic provisioning UI](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/plan-auto-user-provisioning), [provisioning logs](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-download-logs). The generic provisioning screenshot illustrates the Entra workflow, not the exact Databricks connector form; the latter is described in the official SCIM procedure.
+
+### 4.2 Explicit workspace entitlements
+
+![Choose the principal's entitlements](https://learn.microsoft.com/en-us/azure/databricks/_static/images/security/system-groups/migration-flow-1-add-user-dialog.png)
+
+![Review migrated workspace entitlements](https://learn.microsoft.com/en-us/azure/databricks/_static/images/security/system-groups/migration-flow-5-setting-new.png)
+
+The new entitlement model was enforced in commercial workspaces on September 14, 2026: the built-in users group has no entitlements, admins have all, and the two system groups are locked. Existing permissions may have been preserved via a users-clone group. Explicitly define entitlements in automation too; test existing and newly provisioned principals. [Current entitlement migration documentation](https://learn.microsoft.com/en-us/azure/databricks/security/auth/system-group-entitlements-migration).
 
 | Object | DEV engineering | QA engineering | PROD observer |
 |---|---|---|---|
@@ -166,11 +226,25 @@ GRANT SELECT, MODIFY ON SCHEMA dev_data.sandbox TO \`grp-data-dev-engineer\`;
 
 Schema-level SELECT/MODIFY apply to existing and future eligible objects. Reserve this example for approved development data; scope to individual tables for more restrictive areas. Create separate QA grants for approved test schemas. Do not grant SELECT, MODIFY, READ FILES, READ VOLUME, ownership or MANAGE on production data to the human groups. Check indirect permissions and inherited privileges. Production service principals get only the necessary usage and data privileges on their owned workload schemas.
 
+### Catalog Explorer — actual grant workflow
+
+![Catalog permissions tab](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/11.png)
+
+![Select privileges for a principal](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/12.png)
+
+![Review catalog permissions](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/13.png)
+
+[Databricks starter journey: UC ownership and permissions](https://databricks-solutions.github.io/starter-journey/docs/04-governance/uc-assets-ownership/) (older UI examples; verify labels against [current UC privileges](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-privileges/privileges)).
+
 ABAC is an extra fine-grained policy layer, not a replacement for environment isolation. Use governed tags for data classification, delegate tag assignment to approved stewards, use reviewed SQL UDFs for row filters/column masks and have an authorized policy owner apply policies to the relevant groups and objects. Audit ABAC GRANT policies alongside direct grants; they may dynamically add access. Review supported features and compute requirements before enabling policy types. Never use sensitive values in tags.
 
 ## 6. Classic compute and serverless cost controls
 
 **Classic:** Create or edit approved all-purpose/standard and job policies in Compute > Policies as a workspace admin. Define allowed runtime versions, access mode, node types, max workers, idle auto-termination for all-purpose compute, and tagging. Grant CAN USE to DEV/QA groups as required. Use dedicated access mode only for justified workloads. Job compute and standard/dedicated access modes are separate dimensions. Production job compute is controlled by deployment and run-as identities.
+
+![Classic compute policy creation form](https://learn.microsoft.com/en-us/azure/databricks/_static/images/admin-cluster-management/new-policy-form.png)
+
+[Policy definition reference](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition). After creating the policy, open its overview > See all permissions and grant CAN USE; existing classic compute permissions are separate.
 
 **Serverless:** In workspace settings > Compute > Serverless usage policies, define approved cost attribution tags and grant appropriate User permissions to approved development groups and runtime identities. These policies attribute usage; they are not hard spending caps. Track usage in system.billing.usage and configure alerts/budgets. Use separate permissions and other supported controls to restrict production serverless resource usage. Verify availability and preview status.
 
@@ -216,6 +290,8 @@ Record the test identity, environment, time, allowed/denied results and evidence
 - [Governed tag permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/manage-permissions)
 - [System tables and operational access](https://learn.microsoft.com/en-us/azure/databricks/admin/system-tables/)
 - [Databricks identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/)
+- [Account-level Entra SCIM configuration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad)
+- [Workspace entitlement migration](https://learn.microsoft.com/en-us/azure/databricks/security/auth/system-group-entitlements-migration)
 - [Automatic identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management)
 - [Workspace ACLs](https://learn.microsoft.com/en-us/azure/databricks/security/auth/access-control/)
 - [Unity Catalog privileges](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-privileges/privileges)
@@ -224,4 +300,4 @@ Record the test identity, environment, time, allowed/denied results and evidence
 - [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies)
 - [Azure DevOps authentication](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/auth-with-azure-devops)
 
-The guide is a reference configuration, not a verified record of an actual employer environment. Portal UI and feature availability can change; use the official linked documentation for current navigation and screenshots.
+The guide is a reference configuration, not a verified record of an actual employer environment. Portal UI and feature availability can change. Actual vendor documentation screenshots are embedded where located; external GitHub image rendering has not been tested. No live deployment or user access was tested.
