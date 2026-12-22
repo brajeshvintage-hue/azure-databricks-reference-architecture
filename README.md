@@ -64,6 +64,8 @@ These are original conceptual designs, not deployment screenshots or official ve
 - [Enterprise platform implementation walkthrough](docs/enterprise-platform-implementation-walkthrough.md)
 - [Development team onboarding and access management](docs/development-team-onboarding.md) — Entra groups, Azure RBAC, ADF, Databricks permissions, Unity Catalog and compute access.
 
+- [Monitoring and operational runbook](docs/07-operations.md#monitoring-implementation-official-portal-walkthroughs) — Azure Monitor, Log Analytics, network and ADF diagnostics, Databricks workload monitoring and alerts.
+
 ## Start here
 
 1. Establish the landing zone and validate network/DNS paths.
