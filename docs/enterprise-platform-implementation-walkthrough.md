@@ -279,3 +279,12 @@ Capture positive/negative tests for DNS, private UI login, classic/serverless st
 
 ### Visual completion checklist
 Pending original portal mock-up images: workspace Basics/Networking; private endpoint Resource/Networking/DNS; private DNS zone links and resolver; account workspace/identity/metastore/NCC; Entra SCIM; workspace entitlements; Access Connector IAM and UC credentials; governed tags and ABAC; classic compute policy and permissions; serverless usage policy and budgets. Existing Oracle mock-ups remain unchanged. Navigation labels are indicative and must be checked against current tenant UI.
+
+
+### Official screenshot-based practice references
+
+- [Azure private DNS quickstart — portal screenshots](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal): VNet creation, address space and subnet configuration. Use our approved placeholder-based network design rather than copying vendor sample addresses.
+- [Connect ADLS to Unity Catalog — illustrated external location form](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure): follow the Access Connector, managed identity, IAM, storage credential and external location sequence. The official external location screenshot shows storage type, URL and credential selection.
+- [Account-level Entra SCIM configuration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad): verified written instructions for Security > Identity provider setup and Entra enterprise application provisioning; screenshot not confirmed.
+
+These links point to vendor documentation containing the indicated visual references or written steps. Existing mock-ups remain illustrative; direct screenshot embedding and browser validation are pending.
