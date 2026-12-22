@@ -183,6 +183,24 @@ Azure portal > Private DNS zones > Create > select zone name above. Virtual netw
 Validate from enterprise client and actual compute using nslookup on original service FQDN, then HTTPS or storage API access. Check private address resolution, endpoint approval, peering, effective routes, firewall logs and application authorization. A private endpoint does not itself disable public access. Keep regional browser authentication endpoint lifecycle independent of disposable workspaces.
 
 ### Lab 3 — Account console and NCC
+
+![Illustrative Databricks account console and Entra SCIM configuration panels](../diagrams/databricks-account-console-mockups.svg)
+
+[Open full-size mock-ups](../diagrams/databricks-account-console-mockups.svg). These are recreated field-level illustrations, not actual screenshots; labels and available settings vary by tenant.
+
+| Administration task | Navigation and configuration | Validation |
+|---|---|---|
+| Workspace inventory | Account console > Workspaces > select workspace; review region and federation | Confirm correct environment and identity federation |
+| Account identities | User management > Groups; locate Entra-provisioned group | Compare membership with Entra provisioning logs |
+| Workspace access | Workspaces > selected workspace > Permissions; assign approved account group as User or Admin | Test ordinary member login and verify unassigned user denied |
+| Metastore assignment | Catalog > Metastores > regional metastore > Workspaces; assign intended workspace | Verify Catalog Explorer and catalog bindings; assignment alone does not grant data access |
+| NCC | Security > Network connectivity configurations; create regional NCC, attach workspace, add endpoint rule | Approve connection on target Azure resource; verify established status and serverless connectivity |
+| SCIM | Entra admin center > Enterprise applications > approved SCIM app > Provisioning; test connection and scope assigned groups | Review provisioning logs, verify account group membership and test removal in DEV |
+
+Use the account-level SCIM configuration as the proposed reference; confirm the actual existing connector scope before changing anything. Keep credentials out of documentation. Workspace admins, account admins and metastore admins are distinct roles. Use least privilege and approved group assignments; do not grant account administrator to ordinary developers.
+
+Official references: [Identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/), [SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/), [Unity Catalog setup](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/setup-uc), [Serverless Private Link](https://learn.microsoft.com/en-us/azure/databricks/security/network/serverless-network-security/serverless-private-link).
+
 Account console > Workspaces: inspect workspace region, identity federation and metastore assignment. Security > Network connectivity configurations > Add: choose regional NCC and name; attach to same-region workspace. NCC > Private endpoint rules > Add: enter target storage resource ID and dfs/blob subresource as required. Azure storage > Networking > Private endpoint connections: approve. Verify established state and test from serverless compute. Do not confuse NCC endpoints with customer VNet endpoints.
 
 ### Lab 4 — Entra SCIM and team onboarding
