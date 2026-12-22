@@ -131,6 +131,8 @@ For each: verify DNS, effective routing, NSG/firewall, application authenticatio
 Classic compute uses customer VNet private endpoints. Serverless uses NCC-managed private endpoints. Both can coexist on business ADLS; ADF/SHIR may still need the customer path. Workspace-managed storage is a separate resource and connectivity requirement.
 
 ## Phase C — Workspace administration
+
+For the end-to-end group onboarding procedure, environment access matrix, compute access controls and positive/negative tests, follow [Development team onboarding](development-team-onboarding.md).
 [Azure Databricks documentation](https://learn.microsoft.com/en-us/azure/databricks/)
 
 16. Workspace Settings: users, groups, entitlements, admin roles, object permissions, authentication and security controls.
