@@ -241,6 +241,25 @@ SHOW GRANTS ON TABLE dev.ingestion.sample;
 For ABAC: account governance administrator defines governed tags and delegates assignment; steward classifies columns; engineer creates and tests compatible SQL UDFs; authorized policy administrator creates row-filter or column-mask policy at appropriate catalog/schema/table scope using governed-tag conditions and principal scope. Validate supported compute/runtime and feature availability. Test as an ordinary authorized user and an excluded/unauthorized user. ABAC masking/filtering does not substitute for base SELECT grants. [ABAC policies](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/policies).
 
 ### Lab 6 — Classic compute policies and serverless usage
+
+#### Official UI screenshots — hands-on practice
+
+Source: Microsoft Learn / Azure Databricks documentation. These are vendor example screens, not our environment. Use Azure-compatible VM types and the approved policy rather than copying the screenshot's example values.
+
+![Official Databricks create compute form](https://learn.microsoft.com/en-us/azure/databricks/_static/images/compute/simple-form.png)
+
+[Source: Compute configuration reference](https://learn.microsoft.com/en-us/azure/databricks/compute/configure). In Compute > Create compute, locate General, Performance, Tags and Advanced. Select the approved policy, runtime, worker type and autoscaling range. Review access mode and auto-termination. Test with a non-admin group member.
+
+![Official Databricks policy compliance screen](https://learn.microsoft.com/en-us/azure/databricks/_static/images/administration-guide/policy-compliance.png)
+
+[Source: Create and manage classic compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies). Open Compute > Policies > Create policy; review family, definitions, tags and libraries. After creation, open permissions and assign the approved group. Use the policy overview to inspect compliance of existing resources; review impact before enforcing changes.
+
+For identity provisioning, follow the verified [account-level SCIM walkthrough](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad): account console Security > Identity provider setup; configure the SCIM connector in Entra Enterprise applications, test the connection and scope groups. Never capture tokens in screenshots.
+
+For networking, use the verified [Azure private endpoint portal walkthrough](https://learn.microsoft.com/en-us/azure/private-link/create-private-endpoint-portal) for the Basics, Resource, Virtual Network and DNS sequence. Its target is App Service; substitute the Databricks or storage subresources in Lab 2.
+
+Existing illustrative panels remain supplemental until official screenshots for each remaining task are located. External image rendering in GitHub has not been tested.
+
 Workspace > Compute > Policies > Create policy: choose policy family or custom definition. Example classic policy fragment (merge with approved runtime, VM and access-mode constraints):
 ```json
 {
