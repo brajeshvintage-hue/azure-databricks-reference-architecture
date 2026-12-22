@@ -192,6 +192,8 @@ The following field-level portal references are illustrative, not captured scree
 
 ![Workspace wizard private endpoint panel](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LUIwSXBYeQ?image-dimensions=748x439&revision=15)
 
+**New workspace compatibility checkpoint (December 2026):** Microsoft documents that new workspaces omit legacy DBFS root/mounts, Hive metastore, no-isolation shared compute, and runtimes older than 13.3 LTS. Do not design the new environment around these legacy features. Use Unity Catalog tables/volumes and supported Standard or Dedicated compute. Existing workspaces can differ. [Current workspace planning guide](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/infra-setup/create-workspaces/).
+
 Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
 
 ### Lab 2 — Private endpoints and DNS
@@ -291,7 +293,7 @@ Validate from enterprise client and actual compute using nslookup on original se
 
 ![Account console — Microsoft Learn](https://learn.microsoft.com/en-us/azure/databricks/_static/images/administration-guide/account-console-azure.png)
 
-[Image source](https://learn.microsoft.com/en-us/azure/databricks/admin/admin-concepts). The vendor capture uses older navigation labels; follow current documentation for Security > Network connectivity configurations and Catalog > metastore. [NCC and storage configuration](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). Specific NCC and SCIM screenshots remain unverified.
+[Image source](https://learn.microsoft.com/en-us/azure/databricks/admin/admin-concepts). The vendor capture uses older navigation labels; follow current documentation for Security > Network connectivity configurations and Catalog > metastore. [NCC and storage configuration](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). NCC screenshots appear below; the specific SCIM credential screen remains unverified.
 
 
 
@@ -373,7 +375,7 @@ Account console > Workspaces: inspect workspace region, identity federation and 
 
 | Task | Configuration | Validation |
 |---|---|---|
-| Entitlements | Workspace Settings > Identity and access > Groups > manage entitlements; enable approved workspace/SQL access and restrict unrestricted compute creation | Review inherited entitlements, including built-in groups; test as ordinary developer |
+| Entitlements | Workspace Settings > Identity and access > Groups > manage entitlements; enable approved workspace/SQL access and restrict unrestricted compute creation | Review explicit and inherited entitlements, including migrated users-clone group where present; test as ordinary developer |
 | Compute policy | Compute > Policies > create or edit > Permissions; grant CAN USE to approved account groups | Attempt compliant and prohibited configurations |
 | Shared all-purpose compute | Compute > Create compute; select approved policy, Standard access mode and worker limits | Verify access isolation and auto-termination |
 | Job compute | Jobs & Pipelines > job > edit compute and Run as; use approved job policy and service principal | Test execution identity, data grants and support permissions independently |
@@ -397,6 +399,31 @@ Official references: [Compute policies](https://learn.microsoft.com/en-us/azure/
 [Source: automatic provisioning planning](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/plan-auto-user-provisioning). This is a generic Entra provisioning screen, not the Databricks-specific connector. Use the Databricks Account SCIM URL and token instead of the sample credentials; test connectivity, scope approved assignments, verify attribute mappings and provisioning logs.
 
 Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confirm whether existing connector is account-level before changing it. Entra admin center > Enterprise applications > approved Databricks SCIM application > Provisioning: configure approved SCIM endpoint and credential, test connection, scope to assigned users/groups, start provisioning and review logs. Users and groups > Add assignment: select approved groups. Avoid duplicate provisioning mechanisms and protect/rotate provisioning credentials. Account console > User management: verify synchronized identities; Workspaces > selected workspace > Permissions: assign approved account groups as users or admins. Workspace Settings > Identity and access: verify entitlements. SSO is authentication, SCIM is provisioning, workspace assignment is authorization.
+
+#### Explicit workspace entitlements — current official UI
+
+![Add workspace principal and explicit entitlements](https://learn.microsoft.com/en-us/azure/databricks/_static/images/security/system-groups/migration-flow-1-add-user-dialog.png)
+
+[Microsoft Learn: workspace entitlement control](https://learn.microsoft.com/en-us/azure/databricks/security/auth/system-group-entitlements-migration). The new entitlement behavior was enforced September 14, 2026 for commercial Azure Databricks workspaces. Built-in users and admins groups have locked entitlements. The users group no longer automatically grants authoring and SQL access. During group workspace assignment, explicitly choose the required access level.
+
+| Persona | Typical access entitlement (subject to approval) | Extra permissions |
+|---|---|---|
+| DEV/QA engineer | Workspace access, SQL access only if needed | Project ACL, compute policy CAN USE, approved UC grants |
+| BU analyst | Databricks SQL access | Approved warehouse CAN USE and UC query privileges |
+| Report consumer | Consumer access only where supported | Approved shared dashboard or app |
+| Support | Only access needed for approved monitoring | Narrow object ACL; no unrestricted compute |
+| Workspace admin | Admin role; inherent privileged access | Separate approval and periodic review |
+| Service principal | Explicitly approved workload requirements | Job run-as, scoped compute, data and deployment permissions |
+
+![Workspace entitlement migration verification setting](https://learn.microsoft.com/en-us/azure/databricks/_static/images/security/system-groups/migration-flow-5-setting-new.png)
+
+Inspect Settings > Advanced > Access control and Settings > Identity and access > Groups. In an existing migrated workspace, check the users-clone group before making changes: it may preserve legacy entitlements. Never delete it blindly. Terraform/API workspace assignments must explicitly specify required entitlements; do not update locked built-in group entitlements. Preserve migrated groups when coordinating SCIM.
+
+#### SCIM reconciliation evidence
+
+![Entra provisioning log download options](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/media/howto-download-logs/provisioning-logs-download-options.png)
+
+[Source: Entra provisioning logs](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/howto-download-logs). Verify approved group sync, inspect failure/skipped entries, reconcile source membership and Databricks account assignment, then validate a removal. Treat log exports as restricted evidence.
 
 Use the [team onboarding guide](development-team-onboarding.md) for development, admin, governance, business, support and deployment personas. DEV/QA approved data access; PROD development group has no direct data grants or storage data-plane roles, and deployments run through separately authorized identities. Azure resource Reader does not imply data access. For ADF assign scoped Azure roles; distinguish authoring, monitoring, deployment and runtime managed identity permissions. Validate inherited roles and group memberships, including indirect access.
 
@@ -507,6 +534,22 @@ SHOW GRANTS ON TABLE dev.ingestion.sample;
 
 For ABAC: account governance administrator defines governed tags and delegates assignment; steward classifies columns; engineer creates and tests compatible SQL UDFs; authorized policy administrator creates row-filter or column-mask policy at appropriate catalog/schema/table scope using governed-tag conditions and principal scope. Validate supported compute/runtime and feature availability. Test as an ordinary authorized user and an excluded/unauthorized user. ABAC masking/filtering does not substitute for base SELECT grants. [ABAC policies](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/policies).
 
+#### Unity Catalog RBAC — catalog ownership and grants
+
+[Databricks Industry Solutions illustrated ownership guide](https://databricks-solutions.github.io/starter-journey/docs/04-governance/uc-assets-ownership/) (legacy screenshots; use [current Microsoft Learn privilege instructions](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-privileges/)). Open Catalog Explorer > selected catalog > Permissions > Grant.
+
+![Catalog Permissions tab](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/11.png)
+
+![Grant privileges dialog](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/12.png)
+
+![Review catalog permissions](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/13.png)
+
+The vendor example grants a preset; choose the narrowest approved privileges instead. For BU analytics, typically grant USE CATALOG, USE SCHEMA, and SELECT on approved consumption objects, not broad catalog-wide write access. Repeat at schema/table scope where necessary. Verify inherited privileges and test with a non-admin identity.
+
+![Storage credential grant dialog](https://databricks-solutions.github.io/starter-journey/img/uc-assets-ownership/7.png)
+
+For a storage credential, keep privileges restricted to the platform provisioning group; avoid granting direct storage access to business users. ABAC masks and filters are evaluated alongside base privileges. If considering newer ABAC GRANT/DENY policies, evaluate feature maturity, runtime requirements and security review first. [CREATE POLICY reference](https://learn.microsoft.com/en-us/azure/databricks/sql/language-manual/sql-ref-syntax-ddl-create-policy).
+
 ### Lab 6 — Classic compute policies and serverless usage
 
 #### Official UI screenshots — hands-on practice
@@ -527,6 +570,21 @@ For networking, use the verified [Azure private endpoint portal walkthrough](htt
 
 Existing illustrative panels remain supplemental until official screenshots for each remaining task are located. External image rendering in GitHub has not been tested.
 
+#### Classic policy creation — current official UI
+
+![New classic compute policy definition form](https://learn.microsoft.com/en-us/azure/databricks/_static/images/admin-cluster-management/new-policy-form.png)
+
+[Source: compute policy definition reference](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition). Under Definitions, configure expected limits or use Edit definition as JSON. After creating the policy, use its overview > See all permissions to grant CAN USE to approved groups. Policy permissions are independent of an existing cluster's CAN ATTACH TO, CAN RESTART and CAN MANAGE permissions.
+
+| Example policy | Purpose | Controls |
+|---|---|---|
+| Personal development | Isolated individual exploration | Small approved node type, short idle termination, approved runtime |
+| Shared all-purpose | Interactive development team | Standard access mode, approved worker bounds, autoscale, tags, idle termination |
+| Power user | Approved higher-demand interactive workloads | Larger allowed capacity, explicit approval, tagging and DBU limits |
+| Job | Automated DEV/QA/PROD workflows | Job workload constraint, approved limits and runtime; separate run-as identity |
+
+Do not use the deprecated no-isolation shared cluster mode for new workspaces. Verify policy enforcement using a representative non-admin; inspect existing compute after edits because policy definitions are not necessarily retroactively enforced.
+
 Workspace > Compute > Policies > Create policy: choose policy family or custom definition. Example classic policy fragment (merge with approved runtime, VM and access-mode constraints):
 ```json
 {
@@ -545,6 +603,16 @@ For serverless, workspace Settings > Compute > Serverless usage policies > Manag
 
 [Source: serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies). Workspace admin: select approved workspace bindings and cost tags (for example BU and environment). Grant access to the appropriate team and ensure existing workloads are explicitly updated. This feature is documented as Public Preview; confirm availability. For budget alerts, account console > Usage > Budgets > Create budget. [Official budget guide](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
 
+#### Account budgets and operational review
+
+In the account console, open Usage > Budgets > Create budget. Choose the workspace and cost attribution tags; configure monthly thresholds and approved recipients. Ordinary compute budgets alert rather than terminate usage. Use a separate Azure Cost Management budget for cloud resource spend; it is not a substitute for Databricks DBU attribution.
+
+![Databricks budget status list example](https://www.databricks.com/sites/default/files/inline-images/image4_63.png?v=1779199898)
+
+![Databricks budget details example](https://www.databricks.com/sites/default/files/inline-images/image9_10.png?v=1779199898)
+
+[Source: Databricks Unity Gateway budgets article](https://www.databricks.com/blog/introducing-ai-spend-controls-unity-ai-gateway). These are actual account budget monitoring screens for the specialized Unity Gateway use case, not general compute budget creation. For ordinary compute use Resource types: All and approved monthly notifications; do not assume that the special Unity Gateway blocking behavior applies. [Current Azure Databricks budget procedure](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
+
 ### Lab 7 — Automation and operational acceptance
 
 #### Operational acceptance gates
@@ -562,9 +630,9 @@ Capture positive/negative tests for DNS, private UI login, classic/serverless st
 | 1 | VNet/subnet and Databricks Networking wizard | Current workspace Basics form |
 | 2 | Generic endpoint wizard, Databricks browser authentication endpoint, DNS zone/link, resolver, peering | Separate UI/API endpoint form |
 | 3 | NCC creation, endpoint approval, workspace attachment; account workspace permissions; metastore admin | Live workspace/metastore assignment evidence |
-| 4 | Entra gallery and generic provisioning, Databricks workspace permissions | Databricks-specific SCIM credential screen and workspace entitlements |
-| 5 | Access Connector, IAM, storage credential, external location, tags, ABAC masks and row filters | UC privilege grant dialogs |
-| 6 | Compute creation, policy compliance and serverless usage policy | Classic policy editing and permission screens; budget creation |
+| 4 | Entra gallery, generic provisioning, provisioning logs, explicit workspace entitlements and migration check | Databricks-specific SCIM credential screen |
+| 5 | Access Connector, IAM, storage credential, external location, UC grant dialogs, tags, ABAC masks and row filters | Live policy verification |
+| 6 | Compute creation, classic policy definition/compliance, serverless usage policy, budget monitoring | Exact policy permissions modal and general compute budget creation screenshot |
 | 7 | Written operational gates | Live execution evidence (not tested) |
 
 Images are vendor documentation examples, not client infrastructure or deployment evidence. GitHub inline rendering has not yet been verified.
