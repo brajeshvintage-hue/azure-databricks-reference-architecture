@@ -230,6 +230,13 @@ Validate from enterprise client and actual compute using nslookup on original se
 
 ### Lab 3 — Account console and NCC
 
+#### NCC private endpoint rules — verified official screenshot
+
+![Databricks NCC private endpoint rules showing ESTABLISHED status](https://learn.microsoft.com/en-us/azure/databricks/_static/images/security/network/serverless-network-security-endpoints.png)
+
+[Official source](https://learn.microsoft.com/en-us/azure/databricks/security/network/serverless-network-security/serverless-private-link). Account console > Security > Network connectivity configurations > Add network configuration. Match the workspace region, attach the NCC under Workspaces > Update workspace, then add endpoint rules using the destination resource ID and subresource (blob or dfs as required). Approve the pending request in Azure resource > Networking > Private endpoint connections. Return to NCC and verify ESTABLISHED as pictured; test from serverless compute. This image was directly retrieved from the official article. Creation-dialog images were not present in that article.
+
+
 #### Official Databricks account console
 
 ![Account console — Microsoft Learn](https://learn.microsoft.com/en-us/azure/databricks/_static/images/administration-guide/account-console-azure.png)
@@ -256,6 +263,9 @@ Official references: [Identity management](https://learn.microsoft.com/en-us/azu
 Account console > Workspaces: inspect workspace region, identity federation and metastore assignment. Security > Network connectivity configurations > Add: choose regional NCC and name; attach to same-region workspace. NCC > Private endpoint rules > Add: enter target storage resource ID and dfs/blob subresource as required. Azure storage > Networking > Private endpoint connections: approve. Verify established state and test from serverless compute. Do not confuse NCC endpoints with customer VNet endpoints.
 
 ### Lab 4 — Entra SCIM and team onboarding
+
+**Verified documentation checkpoint:** [Account-level SCIM setup](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad) requires an account admin and Entra Cloud Application Administrator. SCIM does not synchronize nested groups or service principals; automatic identity management is a separate option and defaults on for accounts created after August 1, 2025. Do not change an existing identity architecture without approval. The official SCIM article contains no configuration screenshots in its retrieved content.
+
 
 #### Official identity provisioning walkthrough
 
