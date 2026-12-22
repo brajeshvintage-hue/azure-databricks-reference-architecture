@@ -204,6 +204,26 @@ Official references: [Identity management](https://learn.microsoft.com/en-us/azu
 Account console > Workspaces: inspect workspace region, identity federation and metastore assignment. Security > Network connectivity configurations > Add: choose regional NCC and name; attach to same-region workspace. NCC > Private endpoint rules > Add: enter target storage resource ID and dfs/blob subresource as required. Azure storage > Networking > Private endpoint connections: approve. Verify established state and test from serverless compute. Do not confuse NCC endpoints with customer VNet endpoints.
 
 ### Lab 4 — Entra SCIM and team onboarding
+
+![Workspace administration, governance and compute portal illustrations](../diagrams/databricks-workspace-admin-mockups.svg)
+
+[Open full-size configuration panels](../diagrams/databricks-workspace-admin-mockups.svg). Illustrative mock-ups, not live screenshots. Labs 4–6 share these panels; navigation labels may vary.
+
+| Task | Configuration | Validation |
+|---|---|---|
+| Entitlements | Workspace Settings > Identity and access > Groups > manage entitlements; enable approved workspace/SQL access and restrict unrestricted compute creation | Review inherited entitlements, including built-in groups; test as ordinary developer |
+| Compute policy | Compute > Policies > create or edit > Permissions; grant CAN USE to approved account groups | Attempt compliant and prohibited configurations |
+| Shared all-purpose compute | Compute > Create compute; select approved policy, Standard access mode and worker limits | Verify access isolation and auto-termination |
+| Job compute | Jobs & Pipelines > job > edit compute and Run as; use approved job policy and service principal | Test execution identity, data grants and support permissions independently |
+| Unity Catalog RBAC | Catalog Explorer > catalog/schema/table > Permissions > Grant; use account groups and least privilege | Verify USE CATALOG, USE SCHEMA and object privileges; test denied PROD data access |
+| ABAC | Define governed tag and assignment rights; classify columns; create compatible masking/filter UDF; configure policy at approved scope | Test tagged and untagged objects, included and excluded principals; confirm base grants and supported compute |
+| Serverless usage | Account console > usage policies; create cost tags and assign approved principals | Confirm attribution in system.billing.usage; budgets and alerts are separate, not hard caps |
+| SQL warehouses | SQL Warehouses > create/edit > permissions; configure size and auto-stop, grant CAN USE | Test authorized analyst access and denied unauthorized access |
+
+Do not confuse workspace entitlements, compute ACLs, job run-as permissions and Unity Catalog privileges. They are independent controls. Support operators should receive only the job permissions required for their duties; job output and logs may contain sensitive information. Use the existing team onboarding matrix for DEV/QA/PROD and preserve production data isolation.
+
+Official references: [Compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies), [ABAC](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/), [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
+
 Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confirm whether existing connector is account-level before changing it. Entra admin center > Enterprise applications > approved Databricks SCIM application > Provisioning: configure approved SCIM endpoint and credential, test connection, scope to assigned users/groups, start provisioning and review logs. Users and groups > Add assignment: select approved groups. Avoid duplicate provisioning mechanisms and protect/rotate provisioning credentials. Account console > User management: verify synchronized identities; Workspaces > selected workspace > Permissions: assign approved account groups as users or admins. Workspace Settings > Identity and access: verify entitlements. SSO is authentication, SCIM is provisioning, workspace assignment is authorization.
 
 Use the [team onboarding guide](development-team-onboarding.md) for development, admin, governance, business, support and deployment personas. DEV/QA approved data access; PROD development group has no direct data grants or storage data-plane roles, and deployments run through separately authorized identities. Azure resource Reader does not imply data access. For ADF assign scoped Azure roles; distinguish authoring, monitoring, deployment and runtime managed identity permissions. Validate inherited roles and group memberships, including indirect access.
