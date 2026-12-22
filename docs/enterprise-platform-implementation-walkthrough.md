@@ -35,6 +35,70 @@ flowchart TD
 | 8 | Review effective NSGs/routes, firewall rules, required control-plane dependencies, symmetric hybrid routes and approved egress. Network team receives source, destination, protocol, port, direction and next-hop matrix. | [Classic networking](https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/) |
 | 9 | Validate five paths below before enforcing final restrictions. | [Private Link concepts](https://learn.microsoft.com/en-us/azure/databricks/security/network/concepts/privatelink-concepts) |
 
+### Step 8 — Worked example: Databricks JDBC to on-premises Oracle
+
+**Why:** An ingestion job running on classic compute in a workload spoke must read Oracle over private hybrid connectivity. The design requires centralized inspection in the connectivity subscription, least-privilege network access, and a valid return path. ExpressRoute supplies connectivity, not application authorization or firewall inspection by itself.
+
+```mermaid
+flowchart TD
+ A["Databricks classic compute / container subnet"] --> B["NSG: permit Oracle TCP 1521"]
+ B --> C["UDR: Oracle prefix via virtual appliance"]
+ C --> D["Hub Azure Firewall / connectivity subscription"]
+ D --> E["ExpressRoute gateway"]
+ E --> F["On-premises Oracle listener"]
+ F -. "Return traffic via ExpressRoute" .-> E
+ E -.-> D
+ D -.-> A
+```
+
+#### Portal configuration mock-ups
+
+These are illustrative field-level mock-ups, not live screenshots. Addresses are placeholders; priority values are examples.
+
+| NSG outbound rule field | Example |
+|---|---|
+| Source | DATABRICKS_CONTAINER_CIDR |
+| Source ports | * |
+| Destination | ORACLE_PRIVATE_IP |
+| Destination port | 1521 |
+| Protocol | TCP |
+| Action | Allow |
+| Priority | 200 |
+| Name | Allow-Oracle-JDBC |
+
+**Why NSG:** Permit the required connection at the compute subnet boundary. Review effective rules, including Databricks-managed rules and default allows; this rule alone does not deny other traffic.
+
+| Route table field | Example |
+|---|---|
+| Route name | Oracle-via-firewall |
+| Destination type | IP Addresses |
+| Destination prefix | ORACLE_NETWORK_CIDR |
+| Next hop type | Virtual appliance |
+| Next hop address | HUB_FIREWALL_PRIVATE_IP |
+
+**Why UDR:** Steer Oracle-bound traffic to the hub firewall rather than directly to the ExpressRoute gateway. A default route alone may lose to a more-specific BGP route. Validate effective routes and gateway transit.
+
+| Firewall Policy > Rule collections > Add a rule collection | Example |
+|---|---|
+| Collection name | Databricks-to-Oracle |
+| Collection type | Network |
+| Priority | 200 |
+| Collection action | Allow |
+| Collection group | DefaultNetworkRuleCollectionGroup (example) |
+| Rule name | Allow-Oracle-JDBC |
+| Source type / source | IP Address / DATABRICKS_CONTAINER_CIDR |
+| Protocol | TCP |
+| Destination type / destination | IP Address / ORACLE_PRIVATE_IP |
+| Destination ports | 1521 |
+
+**Why firewall:** Centrally authorize and log the required flow. The collection defines action and priority; the rule defines the traffic match. Validate actual source addresses and firewall SNAT behavior. Ensure return routing through the stateful firewall, including appropriate gateway subnet routing where supported. NSGs and Azure Firewall are stateful; a separate reverse allow rule is not normally needed for response traffic.
+
+**DNS and authentication:** Resolve the Oracle hostname using enterprise DNS when applicable. JDBC credentials and Oracle permissions are separate from network reachability. The Databricks Access Connector provides managed identity for supported Azure resource access, not Oracle routing.
+
+**Validation:** Check DNS resolution, effective routes and NSGs, firewall network logs, TCP connectivity from the actual compute environment, JDBC authentication, and a negative test against an unauthorized destination or port. No deployment or test has been performed.
+
+Official references: [NSGs](https://learn.microsoft.com/en-us/azure/virtual-network/network-security-groups-overview), [Azure routing](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-udr-overview), [Firewall policy rules](https://learn.microsoft.com/en-us/azure/firewall/policy-rule-sets), [ExpressRoute routing](https://learn.microsoft.com/en-us/azure/expressroute/expressroute-routing).
+
 ### DNS checkpoints
 - Workspace zone: `privatelink.azuredatabricks.net`.
 - ADLS zones: `privatelink.dfs.core.windows.net` and `privatelink.blob.core.windows.net`.
