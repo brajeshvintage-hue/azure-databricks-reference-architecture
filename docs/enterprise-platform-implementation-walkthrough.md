@@ -615,6 +615,8 @@ In the account console, open Usage > Budgets > Create budget. Choose the workspa
 
 ### Lab 7 — Automation and operational acceptance
 
+[Monitoring configuration and official portal walkthroughs](07-operations.md#monitoring-implementation-official-portal-walkthroughs): Azure diagnostics, Log Analytics, networking, ADF, jobs, classic/serverless compute, SQL warehouses, audit and alert setup.
+
 #### Operational acceptance gates
 
 Record Terraform plan review, approved deployment identity, workspace network and DNS checks, SCIM synchronization, compute policy enforcement, Unity Catalog positive and negative access tests, and serverless billing attribution. Store sanitized evidence per environment; do not store secrets or actual network addresses. Mark each gate PASS, FAIL or NOT TESTED. Do not claim deployment acceptance until all mandatory gates pass.
