@@ -161,7 +161,7 @@ The following field-level portal references are illustrative, not captured scree
 
 ### Lab 1 — Workspace provisioning
 
-**Current portal workflow:** [Microsoft Learn workspace creation](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/infra-setup/create-workspaces/azure/manual) documents Basics > Premium > Hybrid workspace type, then Networking > VNet > host and container subnets. The current article does not include a workspace creation screenshot.
+**Current portal workflow:** [Microsoft Learn workspace creation](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/infra-setup/create-workspaces/azure/manual) documents Basics > Premium > Hybrid workspace type, then Networking > VNet > host and container subnets. The current article has written steps; an older Microsoft community deployment article supplies the networking screenshots below.
 
 
 #### Official Azure portal screens
@@ -170,7 +170,27 @@ The following field-level portal references are illustrative, not captured scree
 
 ![Edit subnet — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/subnet-ipv4-space.png)
 
-[Image source](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal). These are vendor sample values, not enterprise network addresses. Create two dedicated subnets using approved address ranges, then follow [VNet injection](https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/vnet-inject) to select the VNet and subnets in the workspace Networking tab. The workspace-specific creation screenshot is not yet verified.
+[Image source](https://learn.microsoft.com/en-us/azure/dns/private-dns-getstarted-portal). These are vendor sample values, not enterprise network addresses. Create two dedicated subnets using approved address ranges, then follow [VNet injection](https://learn.microsoft.com/en-us/azure/databricks/security/network/classic/vnet-inject) to select the VNet and subnets in the workspace Networking tab. Databricks-specific networking wizard screenshots are included below.
+
+#### Databricks-specific Azure portal networking screens
+
+[Microsoft Analytics on Azure deployment walkthrough](https://techcommunity.microsoft.com/blog/analyticsonazure/guide-for-architecting-azure-databricks-design-to-deployment/4473095) contains genuine workspace creation screenshots. The article is an older portal example; apply the current Hybrid workspace guidance above.
+
+1. Networking: enable SCC and injection into the approved spoke.
+
+![Workspace wizard VNet injection](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LUJEYlp1SA?image-dimensions=730x327&revision=15)
+
+2. Select the planned host and container subnet names and CIDRs.
+
+![Workspace wizard host and container subnet settings](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LVJuVkdZdg?image-dimensions=730x279&revision=15)
+
+3. Review NAT, public access and the required NSG rules mode against the approved Private Link design.
+
+![Workspace wizard public access and NSG rule mode](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LUE2MDBGNw?image-dimensions=736x148&revision=15)
+
+4. Use the private endpoint creation panel if available in the portal wizard, or deploy endpoints after creating the workspace.
+
+![Workspace wizard private endpoint panel](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LUIwSXBYeQ?image-dimensions=748x439&revision=15)
 
 Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
 
@@ -215,6 +235,18 @@ Validate resolution from both networks; avoid forwarding rules that loop back in
 
 
 [Open the full-size portal mock-up](../diagrams/private-link-dns-portal-mockups.svg). These are recreated field-level illustrations, not actual screenshots. For centralized DNS, link the resolver VNet and any directly resolving VNets as required by the DNS design. For browser authentication, use the designated regional authentication workspace and select the browser_authentication subresource instead of databricks_ui_api.
+
+#### Databricks browser authentication endpoint — Azure portal
+
+[Microsoft Analytics on Azure source](https://techcommunity.microsoft.com/blog/analyticsonazure/guide-for-architecting-azure-databricks-design-to-deployment/4473095). From the designated regional authentication workspace, open Networking > Private endpoint connections > Add. The resource subresource must be browser_authentication; the UI/API endpoint uses databricks_ui_api instead.
+
+![Databricks browser authentication subresource](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LWk3UFRwdw?image-dimensions=720x190&revision=15)
+
+![Browser authentication endpoint VNet and subnet](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LVc3RVhLMg?image-dimensions=645x115&revision=15)
+
+![Browser authentication endpoint private DNS](https://techcommunity.microsoft.com/t5/s/gxcuf89792/images/bS00NDczMDk1LWlVTTFqOA?image-dimensions=666x82&revision=15)
+
+Use the authorized hub/transit private endpoint subnet and existing central DNS zone. Maintain the designated authentication workspace and validate browser SSO before enforcing restrictions.
 
 #### Private endpoint creation — official Azure wizard screens
 
@@ -273,6 +305,46 @@ Validate from enterprise client and actual compute using nslookup on original se
 | Metastore assignment | Catalog > Metastores > regional metastore > Workspaces; assign intended workspace | Verify Catalog Explorer and catalog bindings; assignment alone does not grant data access |
 | NCC | Security > Network connectivity configurations; create regional NCC, attach workspace, add endpoint rule | Approve connection on target Azure resource; verify established status and serverless connectivity |
 | SCIM | Entra admin center > Enterprise applications > approved SCIM app > Provisioning; test connection and scope assigned groups | Review provisioning logs, verify account group membership and test removal in DEV |
+
+#### NCC end-to-end portal walkthrough — vendor example screens
+
+[Databricks Industry Solutions Starter Journey](https://databricks-solutions.github.io/starter-journey/docs/03-data-access-etl/cloud-object-storage/azure/) is a legacy illustrated guide superseded by current [Microsoft Learn serverless private connectivity instructions](https://learn.microsoft.com/en-us/azure/databricks/security/network/serverless-network-security/serverless-private-link). Screenshots are useful for navigation; follow current documentation if labels differ.
+
+1. In the account console, open Security and find network connectivity configurations.
+
+![Account console Security and NCC](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/28_ncc.png)
+
+2. Add a regional NCC. Choose the same region as the workspace.
+
+![Add network connectivity configuration](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/29_ncc_endpoint.png)
+
+3. Copy the business ADLS resource ID from Azure, then add a private endpoint rule for the required subresource.
+
+![Add NCC private endpoint rule](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/30_ncc.png)
+
+4. In Azure, open the target business storage account's Networking > Private endpoint connections. Approve the expected pending Databricks connections.
+
+![Azure storage pending private endpoint connections](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/33_ncc.png)
+
+![Azure storage approve private endpoint](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/34_ncc.png)
+
+5. In the Databricks account console, select Workspaces > workspace > Update workspace. Select the regional NCC and save the association.
+
+![Workspace networking NCC selection](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/35_ncc.png)
+
+![Save workspace NCC association](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/36_ncc.png)
+
+Confirm the endpoint rules are established and validate access from a serverless notebook/job. Classic compute private endpoints remain separate.
+
+#### Metastore administration
+
+[Databricks Industry Solutions illustrated metastore admin guide](https://databricks-solutions.github.io/starter-journey/docs/02-account-workspaces/metastore-admins/set-admin-group/) (legacy screenshots; use [current metastore documentation](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-metastore)).
+
+![Assign metastore administrator group](https://databricks-solutions.github.io/starter-journey/img/set-admin-group/4.png)
+
+![Review metastore admin and workspace assignment configuration](https://databricks-solutions.github.io/starter-journey/img/set-admin-group/5.png)
+
+Verify the existing regional metastore and designated account-level admin group. Assign only intended workspaces; enable automatic assignment only if the enterprise policy calls for it.
 
 #### Account-level workspace permissions — actual Databricks UI
 
@@ -386,6 +458,24 @@ Run positive and negative SQL tests using distinct group members; verify that ba
 
 [Image source and full workflow](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/access-your-data/cloud-object-storage/azure). Create the access connector and managed identity, assign storage data permissions at approved scope, create the storage credential, then select it in this form. Test the connection before granting users access. Additional Access Connector, IAM and ABAC screenshots are included in this lab.
 
+#### Databricks-specific storage credential and IAM screens
+
+[Databricks Industry Solutions ADLS illustrated walkthrough](https://databricks-solutions.github.io/starter-journey/docs/03-data-access-etl/cloud-object-storage/azure/) (legacy screenshots, with current Microsoft Learn instructions below).
+
+![Access Connector Basics](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/03_access_connector_fill.png)
+
+![Storage Blob Data Contributor selection](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/22_iam_stg.png)
+
+![Select the Access Connector managed identity](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/23_1_iam_stg.png)
+
+After identity/RBAC configuration, use Catalog Explorer > Create a credential. Select Storage credential and Azure Managed Identity. Paste the connector resource ID, not its principal ID.
+
+![Storage credential create dialog](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/19_1_storage_cred.png)
+
+![Storage credential Access Connector ID](https://databricks-solutions.github.io/starter-journey/img/azure/object_storage_external_location/19_2_storage_cred.png)
+
+Then create the external location and test it; restrict credential privileges to authorized platform principals.
+
 #### Access Connector and Azure IAM — official portal screens
 
 ![Access Connector managed identity configuration](https://learn.microsoft.com/en-us/azure/databricks/_static/images/unity-catalog/access-connector-managed-id.png)
@@ -469,11 +559,11 @@ Capture positive/negative tests for DNS, private UI login, classic/serverless st
 
 | Lab | Official visual coverage | Remaining specific screens |
 |---|---|---|
-| 1 | VNet and subnet | Databricks workspace Basics and Networking |
-| 2 | Private endpoint wizard (generic Azure service), private DNS zone/link, resolver endpoints/ruleset, peering | Databricks-specific endpoint wizard |
-| 3 | NCC established endpoint and account workspace assignment | NCC creation and attachment, metastore assignment |
+| 1 | VNet/subnet and Databricks Networking wizard | Current workspace Basics form |
+| 2 | Generic endpoint wizard, Databricks browser authentication endpoint, DNS zone/link, resolver, peering | Separate UI/API endpoint form |
+| 3 | NCC creation, endpoint approval, workspace attachment; account workspace permissions; metastore admin | Live workspace/metastore assignment evidence |
 | 4 | Entra gallery and generic provisioning, Databricks workspace permissions | Databricks-specific SCIM credential screen and workspace entitlements |
-| 5 | Access Connector identity, IAM, external location, governed tags, ABAC masks and row filters | UC storage credential and privilege grant dialogs |
+| 5 | Access Connector, IAM, storage credential, external location, tags, ABAC masks and row filters | UC privilege grant dialogs |
 | 6 | Compute creation, policy compliance and serverless usage policy | Classic policy editing and permission screens; budget creation |
 | 7 | Written operational gates | Live execution evidence (not tested) |
 
