@@ -161,6 +161,9 @@ The following field-level portal references are illustrative, not captured scree
 
 ### Lab 1 — Workspace provisioning
 
+**Current portal workflow:** [Microsoft Learn workspace creation](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/infra-setup/create-workspaces/azure/manual) documents Basics > Premium > Hybrid workspace type, then Networking > VNet > host and container subnets. The current article does not include a workspace creation screenshot.
+
+
 #### Official Azure portal screens
 
 ![Create virtual network — Microsoft Learn](https://learn.microsoft.com/en-us/azure/dns/media/private-dns-portal/create-virtual-network-basics.png)
@@ -172,6 +175,25 @@ The following field-level portal references are illustrative, not captured scree
 Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
 
 ### Lab 2 — Private endpoints and DNS
+
+#### Azure DNS Private Resolver — official portal screenshots
+
+[Microsoft Learn source](https://learn.microsoft.com/en-us/azure/dns/private-resolver-endpoints-rulesets). The following three screenshots were directly inspected. Addresses shown are Microsoft's public example values, not enterprise addresses.
+
+1. DNS Private Resolvers > selected resolver > Inbound endpoints > Add an endpoint. Select the dedicated delegated subnet and approved static address if required by the DNS design.
+
+![Add inbound endpoint](https://learn.microsoft.com/en-us/azure/dns/media/private-resolver-endpoints-rulesets/static-inbound-endpoint.png)
+
+2. Verify the inbound endpoint provisioning state and configure the enterprise DNS conditional forwarder to its approved address.
+
+![Inbound endpoint status](https://learn.microsoft.com/en-us/azure/dns/media/private-resolver-endpoints-rulesets/east-inbound-endpoint.png)
+
+3. For Azure-to-on-premises DNS, configure an outbound endpoint in its own delegated subnet and associate a forwarding ruleset.
+
+![Outbound endpoint status](https://learn.microsoft.com/en-us/azure/dns/media/private-resolver-endpoints-rulesets/east-outbound-endpoint.png)
+
+Validate resolution from both networks; avoid forwarding rules that loop back into the resolver's own VNet. The ruleset-link screenshot could not be retrieved; see the source article for that screen.
+
 
 #### Official Azure hub/spoke peering screen
 
