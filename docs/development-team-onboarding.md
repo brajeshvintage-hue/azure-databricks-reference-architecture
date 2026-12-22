@@ -37,6 +37,84 @@ Use Microsoft Entra admin center > Identity > Groups > All groups > New group. S
 
 Record owners, group object IDs, requested resource scopes, approved expiry, environment, data classification and reviewer. Apply Conditional Access, MFA and approved device/network conditions as appropriate. Do not assign administrative access simply because a user is a developer.
 
+## 2.1 Enterprise team and persona access model
+
+Development teams are only one persona. Maintain a separate approved Entra security group (or enterprise role eligibility group) per team, business unit and environment. The group names below are original examples, not actual organization identifiers. An eligibility group can drive the approved assignment workflow where a product-specific admin role cannot be assigned directly to a group. Privileged identities must be reviewed independently of ordinary user groups.
+
+| Illustrative group / persona | Azure / ADF boundary | Databricks account and workspace | Unity Catalog / data boundary |
+|---|---|---|---|
+| `grp-cloud-platform-admin` | Scoped resource provisioning; Contributor or narrower custom role; role assignment authority delegated separately | No automatic operational admin assignment intended; review Azure-role-based admin bootstrap | No routine business data access |
+| `grp-network-admin` | Network Contributor at approved network scope; DNS, PE, firewall, route and NSG changes | No workspace admin required for Azure network work | None |
+| `grp-security-iam-admin` | Entra access review, approved PIM and access assignment; separate IAM authority | Approved account identity changes; no daily workspace administration | Audit approved grants; no routine SELECT |
+| `grp-dbx-account-admin` | No broad Azure role required for account administration | Account admin eligibility; account identities, workspaces, regional metastore assignment and NCC | Highly privileged; not a routine analyst role |
+| `grp-dbx-ws-dev-admin`, `grp-dbx-ws-prod-admin` | Azure resource role only if separately required | Workspace Admin for the assigned environment; settings, ACLs, compute policies and entitlements | Inspect default UC privileges and ownership; no routine business querying |
+| `grp-uc-metastore-admin` | No broad Azure resource administration required | Approved metastore admin; catalog creation and privilege administration | Broad authority across UC; privileged, separate from routine consumption |
+| `grp-data-governance-admin` | No Azure resource write by default | Workspace access only if needed to use Catalog Explorer | Governed-tag CREATE/MANAGE when delegated; policy ownership or MANAGE on designated securable; review grants, no routine SELECT |
+| `grp-data-steward-<bu>` | None by default | Workspace User if needed | Governed tag ASSIGN plus APPLY TAG on approved objects, BROWSE for metadata discovery; data access only if separately justified |
+| `grp-data-owner-<bu>` | None by default | Workspace User | Domain catalog/schema ownership or narrowly delegated MANAGE; approve data access, classification and retention; no cross-BU access |
+| `grp-data-dev-engineer`, `grp-data-qa-engineer` | ADF Contributor in approved nonprod scope, approved storage access | Approved project folders, jobs, compute policies and warehouses | DEV/QA schema-level grants only as approved |
+| `grp-bu-analyst-<bu>` | No Azure Contributor or direct storage permission | Approved production analytics workspace and warehouse CAN USE | USE CATALOG, USE SCHEMA, SELECT on approved consumption objects; ABAC where applicable |
+| `grp-bu-report-consumer-<bu>` | None | Approved dashboard or BI access, no compute creation | Access via published dashboard/BI design; verify embedded/shared data permissions and viewer isolation |
+| `grp-platform-support-l1` | Approved monitoring resource only; Reader/Monitoring Reader where appropriate | Read-only approved operational status | Sanitized operational views; no direct production data |
+| `grp-platform-support-l2` | Approved diagnostics and incident response scope; temporary escalation | CAN VIEW on allowed jobs; CAN MANAGE RUN only for explicitly authorized recovery jobs and identities | No raw data by default; use approved masked troubleshooting views |
+| `grp-platform-support-l3` | Temporary scoped access through incident approval | Time-limited privileged recovery via controlled admin process | Emergency access only where approved, audited and revoked |
+| `grp-finops` | Cost Management Reader on approved Azure scope | Billing admin only where policy/budget management requires it | Approved billing/usage reporting; no business data |
+| `grp-security-audit` | Read approved security and compliance evidence | Approved audit and security reporting | Scoped audit views; no routine SELECT on business data |
+| `grp-release-approver` | No broad runtime or data permissions | Independent reviewer of protected production deployments | No direct production write access |
+| Deployment / runtime service principals | Dedicated resource and identity scopes | Separate deploy and run-as permissions | Runtime service principals get required data privileges; deployment identities get no unnecessary data access |
+
+**Administrative boundary:** Azure resource roles, Databricks account admin, workspace admin, metastore admin and billing admin are distinct. Workspace or metastore administrators are powerful and may be able to grant themselves access; a lack of direct SELECT is not proof that data is unreachable. Azure subscription-level Owner/Contributor or qualifying custom permissions can also bootstrap Databricks workspace admin access. Review and remove the resulting workspace admin role independently when elevated Azure access expires. Use separately governed privileged identities, PIM/approval where supported, audit, and break-glass procedures. Never assume Azure PIM directly controls every Databricks role.
+
+### Team-based implementation and ownership
+
+| Team | Configures / owns | Does not automatically receive |
+|---|---|---|
+| Cloud platform | Landing zone, resource group, workspace infrastructure and Terraform | Business data |
+| Network | VNet, firewall, route, DNS and approved endpoint connectivity | Workspace or UC administration |
+| Identity/security | Entra groups, lifecycle, Conditional Access, privileged access review | All UC permissions |
+| Databricks platform | Account/workspace settings, NCC, policies, warehouses, platform deployment | Unrestricted production data for interactive accounts |
+| Governance | UC ownership model, tag taxonomy, policy scope and grant review | Unnecessary Azure infrastructure authority |
+| Data steward | Approved classification and tag assignment | Policy administration or full catalog ownership |
+| Data engineer | Develop and test workloads; implement reviewed policy UDFs where assigned | Authority to unilaterally approve production data access |
+| BU data owner | Approve business data access and classification within domain | Wide platform admin rights |
+| BU analyst / consumer | Query or consume authorized curated business data | Raw lake, development write or compute management |
+| Support | Monitor, triage and execute pre-approved recovery runbooks | Arbitrary code editing, credentials or production raw data |
+| FinOps / audit | Review usage, cost and control evidence | Platform-wide administrator by default |
+
+### Worked business-unit and governance example
+
+For an illustrative Finance business unit, create separate groups such as `grp-bu-finance-analyst`, `grp-data-steward-finance` and `grp-data-owner-finance`. Assign the analyst group to the approved analytics workspace and grant CAN USE on the Finance SQL warehouse. In Catalog Explorer select the Finance consumption schema > Permissions, grant the parent usage privileges and SELECT on approved views. Keep access limited to business-approved data. Cross-BU access, raw storage, and table writes are not inherited by membership in this group.
+
+```sql
+-- Run as an authorized catalog/schema owner on pre-existing objects.
+GRANT USE CATALOG ON CATALOG finance_prod TO `grp-bu-finance-analyst`;
+GRANT USE SCHEMA ON SCHEMA finance_prod.consumption TO `grp-bu-finance-analyst`;
+GRANT SELECT ON VIEW finance_prod.consumption.approved_report TO `grp-bu-finance-analyst`;
+```
+
+For governance, delegate tag administration in Catalog > Govern > Governed Tags > Account Permissions or individual tag Permissions as required. A steward needs the governed tag ASSIGN permission and APPLY TAG on the target UC object (plus applicable usage permissions). Authorized policy owners control ABAC policy deployment; reviewed UDFs implement filtering/masking logic. Classify data with non-sensitive tag values. Test a business user, a user outside the BU, and an approved exception identity. Review both direct grants and ABAC GRANT policies.
+
+### Production support and incident handling
+
+1. L1 receives an alert from Azure Monitor or an approved Databricks monitoring dashboard and records the incident. Use a filtered view of operational data rather than a broad system-table grant.
+2. L2 investigates approved job, cluster and pipeline diagnostics and performs only pre-authorized recovery actions. CAN MANAGE RUN may permit reruns under the production run-as identity; grant it only for reviewed jobs with controlled parameters and outputs. For ADF use a narrowly scoped custom operator role if rerun is required, not Data Factory Contributor.
+3. L3 requests temporary escalation for infrastructure, workspace, networking or governance changes. Approve independently, log changes, revoke both Azure and product roles and verify return to baseline.
+4. Review logs for input/output data, credentials, SQL text and cross-workspace metadata before exposing them. Do not give support unrestricted audit/system-table SELECT just to see job status. Create scoped and appropriately redacted operational reporting with required UC privileges and authorized service identity.
+
+### Persona validation before go-live
+
+| Test | Expected |
+|---|---|
+| Network engineer changes approved UDR but attempts UC query | Network action permitted; business query denied |
+| Workspace admin attempts production data access | Review effective admin rights; demonstrate privileged workflow, not ordinary user access |
+| Steward attempts to classify permitted object and modify ABAC policy without policy role | Approved tag assignment succeeds; policy change denied |
+| Finance analyst queries approved view and attempts another BU's restricted table | Approved view succeeds; cross-BU query denied |
+| Support operator monitors approved production status and attempts arbitrary job edit | Monitoring succeeds; edit denied |
+| L2 initiates explicitly authorized recovery job | Only approved action permitted; verify run-as, parameters and output |
+| FinOps reviews costs and attempts raw data query | Cost reporting permitted; business query denied |
+| Release requester tries to self-approve or change protected deployment identity | Denied |
+| Temporary privileged access expires | Verify Azure and Databricks roles removed independently; retain audit evidence |
+
 ## 3. Azure RBAC and ADF
 
 In Azure portal, navigate to the target resource or resource group > Access control (IAM) > Add > Add role assignment. Select the role, then the group, verify scope and review + assign. These field-level examples are original configuration worksheets, not live portal screenshots.
@@ -134,6 +212,9 @@ Record the test identity, environment, time, allowed/denied results and evidence
 - [Microsoft Entra groups](https://learn.microsoft.com/en-us/entra/fundamentals/how-to-manage-groups)
 - [Azure portal role assignment](https://learn.microsoft.com/en-us/azure/role-based-access-control/role-assignments-portal)
 - [ADF roles and permissions](https://learn.microsoft.com/en-us/azure/data-factory/concepts-roles-permissions)
+- [Databricks administrative roles](https://learn.microsoft.com/en-us/azure/databricks/admin/admin-concepts)
+- [Governed tag permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/manage-permissions)
+- [System tables and operational access](https://learn.microsoft.com/en-us/azure/databricks/admin/system-tables/)
 - [Databricks identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/)
 - [Automatic identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management)
 - [Workspace ACLs](https://learn.microsoft.com/en-us/azure/databricks/security/auth/access-control/)
