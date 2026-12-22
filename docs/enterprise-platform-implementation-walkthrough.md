@@ -257,6 +257,33 @@ Use the [team onboarding guide](development-team-onboarding.md) for development,
 
 ### Lab 5 — Access Connector and Unity Catalog
 
+#### ABAC — actual vendor UI, step by step
+
+Source: [Microsoft Learn ABAC tutorial](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/tutorial) and [tag assignment](https://learn.microsoft.com/en-us/azure/databricks/database-objects/tags). The following five image URLs were individually opened successfully.
+
+1. Governance administrator: Catalog > Govern > Governed Tags > Create governed tag. Example key pii, allowed values ssn and address.
+
+![Official governed tag creation](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/create-tag-policy-abac.png)
+
+2. Data steward: assign the approved tag to the appropriate column. Requires ASSIGN on the tag and appropriate object privileges.
+
+![Official tag assignment dialog](https://learn.microsoft.com/en-us/azure/databricks/_static/images/policies/assign-governed-tags.png)
+
+3. Data engineer: create the masking UDF in Unity Catalog. Governance policy administrator: catalog > Policies > New policy > Column mask. Choose principals and scope; use an approved test group instead of all account users for initial rollout.
+
+![Official policy principals and scope](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-clm-principals-and-scope.png)
+
+4. Match the classified columns.
+
+![Official column tag condition](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-clm-column-conditions.png)
+
+5. Select the UDF and test it before saving the policy.
+
+![Official masking function selection](https://learn.microsoft.com/en-us/azure/databricks/_static/images/abac/abac-tutorial-clm-masking-function.png)
+
+Validate as a restricted user and an approved exempt user with base SELECT privileges. For row filtering follow the official tutorial's row-filter section; its individual images could not be retrieved in this verification pass. GitHub browser rendering has not been tested.
+
+
 #### Official illustrated ABAC lab
 
 [Microsoft Learn: Configure ABAC tutorial (actual UI screenshots)](https://learn.microsoft.com/azure/databricks/data-governance/unity-catalog/abac/tutorial) — use the governed tag creation screenshot and follow the sample table and policy exercise. [Tag assignment dialog screenshots](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/tags) show governed and system tags. In Catalog > Govern > Governed Tags, create a test classification tag with allowed values. Delegate ASSIGN to stewards and APPLY TAG on approved objects; separate policy ownership from classification. Validate masks and filters with included and excluded test identities. [Governed tag permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/manage-permissions). Screenshots are linked at their official source; direct image URLs have not been verified.
