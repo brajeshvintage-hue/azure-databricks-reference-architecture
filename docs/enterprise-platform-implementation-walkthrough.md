@@ -360,14 +360,32 @@ Official references: [Identity management](https://learn.microsoft.com/en-us/azu
 
 Account console > Workspaces: inspect workspace region, identity federation and metastore assignment. Security > Network connectivity configurations > Add: choose regional NCC and name; attach to same-region workspace. NCC > Private endpoint rules > Add: enter target storage resource ID and dfs/blob subresource as required. Azure storage > Networking > Private endpoint connections: approve. Verify established state and test from serverless compute. Do not confuse NCC endpoints with customer VNet endpoints.
 
-### Lab 4 — Entra SCIM and team onboarding
+### Lab 4 — Entra identity management, SCIM and team onboarding
+
+#### Account console — Automatic Identity Management (AIM)
+
+Navigation: Account console > Security > Identity provider setup > Identity management.
+
+| Setting | Configuration decision / check |
+|---|---|
+| Enable Automatic Identity Management | Inspect the current toggle; use the approved Entra-backed identity model. AIM uses Microsoft Graph and just-in-time provisioning. |
+| Control which groups are visible in Databricks | Review Manage filters. No filters means all groups are discoverable; filters are not a user sign-in restriction or a substitute for workspace permissions. |
+| Deny automatic access for specific identities | Review Manage identities. The account-wide denylist can block selected users, groups and service principals, including transitive group members. Approve any changes and test impact. |
+| AIM readiness report | Run as account admin and investigate identity external-ID mismatches, group membership drift and non-federated workspaces before migration or cutover. |
+| Identity provider sync (SCIM) | Check whether a token exists, then independently verify the Entra enterprise application's provisioning status, scope, recent successful synchronization and provisioning logs. A generated token alone does not establish that synchronization is running. |
+
+AIM and account-level SCIM can run in parallel during a planned migration. SCIM continues to manage its original identities while the team validates AIM. Do not disable an existing connector or revoke a token merely because AIM is enabled. Reconcile external IDs against Entra object IDs, assess nested group membership and service principals, update name-based automation to use stable identifiers, and test workspace access, Unity Catalog grants, job run-as and group removal. Follow the official SCIM retirement sequence after approval; stale SCIM-origin memberships may need separately approved cleanup. Account identity provisioning is separate from workspace entitlement and data authorization.
+
+Official documentation: [AIM overview](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/), [group visibility filters](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/group-visibility-filters), [account access denylist](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/account-access-denylist), [readiness report](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/readiness-report), [SCIM-to-AIM migration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/migrate-to-aim).
+
+
 
 **Verified documentation checkpoint:** [Account-level SCIM setup](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad) requires an account admin and Entra Cloud Application Administrator. SCIM does not synchronize nested groups or service principals; automatic identity management is a separate option and defaults on for accounts created after August 1, 2025. Do not change an existing identity architecture without approval. The official SCIM article contains no configuration screenshots in its retrieved content.
 
 
 #### Official identity provisioning walkthrough
 
-[Microsoft Learn: Configure SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad). Account console > Security > Identity provider setup > generate SCIM token. In Entra Enterprise applications, add the Azure Databricks SCIM Provisioning Connector, configure automatic provisioning with the account URL and secret token, test connection, scope approved identities and verify provisioning logs. Never publish the token. Automatic identity management is a separate alternative; verify the existing identity model before changing it. A generic Entra provisioning screen is included below; a Databricks-specific SCIM form remains unverified.
+[Microsoft Learn: Configure SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad). Account console > Security > Identity provider setup > generate SCIM token. In Entra Enterprise applications, add the Azure Databricks SCIM Provisioning Connector, configure automatic provisioning with the account URL and secret token, test connection, scope approved identities and verify provisioning logs. Never publish the token. AIM is another supported provisioning mechanism that can coexist with SCIM during an approved migration; verify the existing identity model before changing it. A generic Entra provisioning screen is included below; a Databricks-specific SCIM form remains unverified.
 
 
 
@@ -398,7 +416,7 @@ Official references: [Compute policies](https://learn.microsoft.com/en-us/azure/
 
 [Source: automatic provisioning planning](https://learn.microsoft.com/en-us/entra/identity/app-provisioning/plan-auto-user-provisioning). This is a generic Entra provisioning screen, not the Databricks-specific connector. Use the Databricks Account SCIM URL and token instead of the sample credentials; test connectivity, scope approved assignments, verify attribute mappings and provisioning logs.
 
-Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confirm whether existing connector is account-level before changing it. Entra admin center > Enterprise applications > approved Databricks SCIM application > Provisioning: configure approved SCIM endpoint and credential, test connection, scope to assigned users/groups, start provisioning and review logs. Users and groups > Add assignment: select approved groups. Avoid duplicate provisioning mechanisms and protect/rotate provisioning credentials. Account console > User management: verify synchronized identities; Workspaces > selected workspace > Permissions: assign approved account groups as users or admins. Workspace Settings > Identity and access: verify entitlements. SSO is authentication, SCIM is provisioning, workspace assignment is authorization.
+Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confirm whether existing connector is account-level before changing it. Entra admin center > Enterprise applications > approved Databricks SCIM application > Provisioning: configure approved SCIM endpoint and credential, test connection, scope to assigned users/groups, start provisioning and review logs. Users and groups > Add assignment: select approved groups. Protect and rotate provisioning credentials; allow parallel AIM and SCIM only under a validated migration plan. Account console > User management: verify synchronized identities; Workspaces > selected workspace > Permissions: assign approved account groups as users or admins. Workspace Settings > Identity and access: verify entitlements. SSO is authentication, SCIM is provisioning, workspace assignment is authorization.
 
 #### Explicit workspace entitlements — current official UI
 
@@ -619,7 +637,7 @@ In the account console, open Usage > Budgets > Create budget. Choose the workspa
 
 #### Operational acceptance gates
 
-Record Terraform plan review, approved deployment identity, workspace network and DNS checks, SCIM synchronization, compute policy enforcement, Unity Catalog positive and negative access tests, and serverless billing attribution. Store sanitized evidence per environment; do not store secrets or actual network addresses. Mark each gate PASS, FAIL or NOT TESTED. Do not claim deployment acceptance until all mandatory gates pass.
+Record Terraform plan review, approved deployment identity, workspace network and DNS checks, identity provisioning and reconciliation (AIM and/or SCIM as approved), compute policy enforcement, Unity Catalog positive and negative access tests, and serverless billing attribution. Store sanitized evidence per environment; do not store secrets or actual network addresses. Mark each gate PASS, FAIL or NOT TESTED. Do not claim deployment acceptance until all mandatory gates pass.
 
 Use Terraform modules for workspace, VNet/subnets, private endpoints, DNS zone groups/links, access connector, role assignments and supported Databricks account/workspace resources. Separate AzureRM, Databricks account and workspace provider configurations; use federated CI identities and protected remote state. Run fmt, validate, plan, peer review, approved apply and post-deployment tests. Never store credentials in code or state unnecessarily. Validate provider versions and resource support before implementation.
 
