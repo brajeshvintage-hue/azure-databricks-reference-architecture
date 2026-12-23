@@ -61,6 +61,8 @@ These are original conceptual designs, not deployment screenshots or official ve
 
 ## Platform engineering implementation guides
 
+- [Account console and workspace lifecycle](docs/account-console-workspace-lifecycle.md) — first account admin, account configuration, workspace creation, operation and retirement.
+
 - [Enterprise platform implementation walkthrough](docs/enterprise-platform-implementation-walkthrough.md)
 - [Development team onboarding and access management](docs/development-team-onboarding.md) — Entra groups, Azure RBAC, ADF, Databricks permissions, Unity Catalog and compute access.
 
