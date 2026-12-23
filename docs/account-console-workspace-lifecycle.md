@@ -104,4 +104,123 @@ Do not execute until the workspace owner, data owner, platform, security and net
 
 Public training reference: [Databricks Platform Administration](https://customer-academy.databricks.com/learn/course/external/view/elearning/1230/databricks-platform-administration). The course is cloud-agnostic; the Azure-specific procedures here reference Microsoft Learn. These are original operational notes and not a reproduction of course slides.
 
+## 8. Unity Catalog administration: regional governance and storage
+
+### 8.1 Regional metastore and environment isolation
+
+A Unity Catalog metastore stores governance metadata and access policies, not the table data itself. Use a single regional metastore per Databricks account, sharing it among eligible workspaces in that region. Review existing assignments under **Account console > Catalog > metastore > Workspaces**; use the metastore configuration to inspect automatic workspace assignment.
+
+```mermaid
+flowchart TB
+ M[Canada Central metastore]
+ M --> D[finance_dev catalog]
+ M --> Q[finance_qa catalog]
+ M --> P[finance_prod catalog]
+ M --> W1[DEV workspace]
+ M --> W2[QA workspace]
+ M --> W3[PROD workspace]
+ D -. isolated binding .-> W1
+ Q -. isolated binding .-> W2
+ P -. isolated binding .-> W3
+ P --> B[bronze schema]
+ P --> S[silver schema]
+ P --> G[gold schema]
+```
+
+This illustrative design uses catalog bindings for environment isolation plus grants for identity authorization. Ordinary catalogs can be accessed from attached workspaces unless restricted; an isolated catalog denies requests from unbound workspaces even if a principal has a grant. Use read-only bindings for explicitly approved consumers when appropriate. Neither bindings nor grants replace underlying Azure storage/network controls. Do not confuse a catalog binding with the workspace's regional metastore attachment.
+
+[Workspace-catalog binding](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/access-control/workspace-catalog-binding) · [Metastore administration](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-metastore) · [Environment workspace design](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/infra-setup/create-workspaces/).
+
+### 8.2 Automatic enablement and default privileges
+
+Azure Databricks began automatic Unity Catalog enablement on November 9, 2023 (the cloud-agnostic course's November 8 date corresponds to AWS). Inspect actual attachment and grants; older workspaces may have been migrated later, and an existing regional metastore may already have an assigned admin.
+
+| Inspect | Expected starting posture for automatically enabled workspaces |
+|---|---|
+| Metastore | Reuse or automatic provisioning of the regional metastore; an automatically created metastore has no assigned metastore admin initially. Metastore-level managed storage is optional. |
+| Workspace catalog | Usually provisioned with its own managed storage and workspace association; workspace admins are default owners. |
+| Metastore grants | Workspace-admin system group has default creation privileges including CREATE CATALOG, CREATE EXTERNAL LOCATION, CREATE STORAGE CREDENTIAL and CREATE CONNECTION. This does not grant access to other owners' objects or Azure storage by itself. |
+| Workspace catalog grants | Workspace users get USE CATALOG and object-creation privileges in its default schema; inspect actual grants and any main catalog rather than assume access. |
+| Privilege reconciliation | Review default ownership, catalog visibility and group entitlements. If revoking a default grant from the generated _workspace_admins_ group, it cannot subsequently be granted back to that same group; restore equivalent approved access via a different principal if required. |
+
+Official sources: [Unity Catalog enablement](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/get-started) and [Admin privileges](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-privileges/admin-privileges).
+
+### 8.3 Central governance and catalog administration
+
+In an enterprise with multiple business units, designate a separately governed metastore-admin group when cross-owner privilege administration and ownership recovery are required. A metastore admin can transfer ownership and thereby gain indirect data access; treat this role as privileged, not a routine data-reader role. Account admins assign it. Keep workspace administration, domain ownership, steward tagging, engineering and analyst access separate.
+
+| Portal action | Acceptance |
+|---|---|
+| Account console > Catalog > regional metastore: review owner/admin, attached workspaces and storage configuration. | Approved central governance ownership; no accidental cross-region assumptions. |
+| Catalog Explorer > catalog > Workspaces: restrict to intended workspaces. | PROD catalog denied from DEV even with a principal grant. |
+| Catalog Explorer > catalog/schema > Permissions: assign account groups and owners. | Approved analysts read only approved consumption objects, developers write only approved nonprod objects. |
+| Review workspace catalog and existing default grants. | Broad sandbox rights do not imply access to governed production assets. |
+| Record storage credential/external location isolation, grants and audit evidence. | No alternative unrestricted direct ADLS or credential path. |
+
+### 8.4 Managed storage resolution
+
+For customer-managed ADLS-backed catalogs, Unity Catalog selects a managed root from the most specific configured level: schema, then catalog, then metastore. Configure catalog-level storage by default for BU/environment lifecycle and isolation; use schema-level storage when a particular schema needs independent placement. If no applicable storage root exists, configure one before creating managed data. Serverless workspaces can instead use Databricks default storage for eligible catalogs; default-storage data requires serverless compute. Do not treat this as an automatic fallback for arbitrary customer-managed catalogs.
+
+```mermaid
+flowchart TD
+ T[Create managed table or volume] --> S{Schema managed root?}
+ S -->|Yes| SR[Schema root]
+ S -->|No| C{Catalog managed root?}
+ C -->|Yes| CR[Catalog root]
+ C -->|No| M{Metastore managed root?}
+ M -->|Yes| MR[Metastore root]
+ M -->|No| X[Configure applicable managed storage]
+```
+
+| Illustrative object | Managed root |
+|---|---|
+| finance_prod catalog | Approved Finance PROD ADLS container/prefix |
+| finance_prod.bronze | Inherits catalog root unless explicitly configured |
+| finance_prod.silver | Inherits catalog root unless explicitly configured |
+| finance_prod.gold | Inherits catalog root unless explicitly configured |
+
+For new customer-managed catalog storage, provision ADLS Gen2 and Access Connector, grant its identity appropriate scoped Azure data permissions, register the credential and external location, then grant CREATE MANAGED STORAGE to the authorized catalog/schema creator. Create the catalog with its intended managed location. Unity Catalog chooses internal unique directories; do not manually manage those files or grant broad direct storage access. A schema-level override applies to newly created managed objects; changing the root does not by itself migrate existing table files.
+
+Example only (replace placeholders after approved external location exists):
+
+```sql
+CREATE CATALOG finance_prod
+MANAGED LOCATION 'abfss://<container>@<storage-account>.dfs.core.windows.net/<managed-prefix>';
+
+CREATE SCHEMA finance_prod.bronze;
+CREATE SCHEMA finance_prod.silver;
+CREATE SCHEMA finance_prod.gold;
+```
+
+[Managed storage hierarchy and privileges](https://learn.microsoft.com/en-us/azure/databricks/connect/unity-catalog/cloud-storage/managed-storage) · [Unity Catalog best practices](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/best-practices) · [Databricks default storage](https://learn.microsoft.com/en-us/azure/databricks/storage/default-storage).
+
+### 8.5 Managed versus external data
+
+| Decision | Managed table | External table |
+|---|---|---|
+| Physical files | UC-controlled location and lifecycle | Explicit cloud path governed by an external location |
+| DROP TABLE | Metadata removed and underlying files marked for deletion after configured recovery period (default 7 days) | Metadata removed, files retained; location privileges still apply |
+| Recommended use | Default for governed new lakehouse datasets | Existing file estates or workloads that need direct external path ownership and lifecycle |
+| External engines | Supported governed APIs where compatible | Governed APIs or authorized external access; direct file access can bypass UC controls |
+
+Do not presume managed tables require Databricks-owned cloud storage. Customer-owned ADLS is a supported managed-storage model. External table does not mean ungoverned. See [managed and external assets](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/managed-versus-external) and [drop behavior](https://learn.microsoft.com/en-us/azure/databricks/tables/operations/drop-table).
+
+### 8.6 Legacy Hive metastore containment
+
+Existing older workspaces may expose hive_metastore. Azure Databricks documents that new workspaces from October 8, 2026 are provisioned without legacy-feature access, so do not assume every new workspace exposes legacy Hive.
+
+Inventory remaining Hive tables, DBFS dependencies, grants, job identities and consumers. Assign an owner and migration deadline. For eligible legacy workspaces, Hive federation can expose the existing metadata through a governed foreign catalog during migration; internal Hive may support writes while external Hive federation is read-only. Restrict authorized paths and test access. Federation is not a physical data migration. Use an approved migration plan and reconciliation before decommissioning the old path.
+
+[Legacy feature controls](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/legacy-features) · [Hive federation](https://learn.microsoft.com/en-us/azure/databricks/query-federation/hms-federation-concepts) · [Internal Hive federation setup](https://learn.microsoft.com/en-us/azure/databricks/query-federation/hms-federation-internal).
+
+### 8.7 Platform engineer readiness evidence
+
+- [ ] Metastore assignment and actual default privileges inspected.
+- [ ] Catalog owner and central governance owner approved.
+- [ ] Workspace binding and identity grants tested independently, including denied DEV-to-PROD access.
+- [ ] Catalog/schema managed roots and storage credentials validated before creating approved test data.
+- [ ] Managed/external retention procedures reviewed and tested only against disposable test objects.
+- [ ] Existing Hive dependencies inventoried and migration ownership assigned where applicable.
+
+
 No workspace creation, deletion, identity modification or live cloud acceptance testing was performed.
