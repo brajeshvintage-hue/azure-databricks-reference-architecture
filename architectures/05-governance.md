@@ -38,6 +38,8 @@ Catalogs in a common metastore may otherwise be available from attached workspac
 
 ## 4. Implementation sequence
 
+[Unity Catalog administration runbook](../docs/account-console-workspace-lifecycle.md#8-unity-catalog-administration-regional-governance-and-storage) — regional metastores, default admin privileges, environment bindings, managed storage resolution and legacy Hive migration.
+
 1. Design management-group hierarchy and environmental boundaries; start with policy audit and review exceptions for managed platform resources, endpoint provisioning and regional requirements.
 2. Provision separate workspace and storage for each environment; attach appropriate metastore(s) according to geography, residency and isolation requirements.
 3. Configure account groups, workspace assignment and UC catalogs. Establish external locations and storage credentials per data domain/environment; bind catalogs, locations and credentials to intended workspaces where supported.
