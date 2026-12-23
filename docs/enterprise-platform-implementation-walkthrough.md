@@ -117,6 +117,8 @@ Official references: [NSGs](https://learn.microsoft.com/en-us/azure/virtual-netw
 For each: verify DNS, effective routing, NSG/firewall, application authentication, allowed and denied access. These are planned tests, not executed tests.
 
 ## Phase B — Databricks account console
+
+[Account console and workspace lifecycle runbook](account-console-workspace-lifecycle.md) — account bootstrap, administrative boundaries, workspace commissioning, change management and approved decommissioning.
 [Open account console](https://accounts.azuredatabricks.net)
 
 10. Account admins, delegated roles, workspace inventory, DEV/QA/PROD assignments and separation of duties.
