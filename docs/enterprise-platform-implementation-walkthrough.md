@@ -449,6 +449,8 @@ Use the [team onboarding guide](development-team-onboarding.md) for development,
 
 ### Lab 5 — Access Connector and Unity Catalog
 
+[Unity Catalog administration runbook](account-console-workspace-lifecycle.md#8-unity-catalog-administration-regional-governance-and-storage) — regional metastores, default admin privileges, environment bindings, managed storage resolution and legacy Hive migration.
+
 #### ABAC — actual vendor UI, step by step
 
 Source: [Microsoft Learn ABAC tutorial](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/tutorial) and [tag assignment](https://learn.microsoft.com/en-us/azure/databricks/database-objects/tags). The following five image URLs were individually opened successfully.
