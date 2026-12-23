@@ -166,11 +166,27 @@ If an approved workload requires a user-assigned managed identity rather than th
 
 ## 4. Databricks account and workspace access
 
-1. Verify identity federation, regional metastore assignment and the existing Microsoft Entra ID account-level SCIM connector. This reference implementation uses SCIM. Reuse the working connector rather than creating a separate connector per workspace. If a new account defaults to automatic identity management, confirm the intended provisioning design before configuring SCIM; do not run overlapping provisioning mechanisms for the same identities.
+1. Verify identity federation, regional metastore assignment and the existing Microsoft Entra ID account-level SCIM connector. Inspect AIM and account-level SCIM separately. Reuse approved existing provisioning, and use supported parallel operation only as part of an approved AIM migration.
 2. Assign the appropriate account groups to DEV/QA workspaces, and the PROD observer group to the production workspace only if operational workspace access is necessary. Select User access, not workspace Admin.
 3. In workspace Settings > Identity and access, assign explicit entitlements for each group. Workspace access and Databricks SQL access are distinct; choose only what the persona needs. Do not grant unrestricted classic compute creation. Review effective entitlements across all group memberships, including migrated workspace-local clone groups.
 4. Assign workspace object permissions separately: approved DEV folders and jobs, QA folders and jobs, production monitoring only. No CAN MANAGE RUN on production jobs for human groups under this baseline.
 5. Inspect default workspace catalog and its grants, including broad account/workspace groups, ownership and inherited grants. Ensure production data is not reachable through these defaults.
+
+### Account console — Automatic Identity Management (AIM)
+
+Navigation: Account console > Security > Identity provider setup > Identity management.
+
+| Setting | Configuration decision / check |
+|---|---|
+| Enable Automatic Identity Management | Inspect the current toggle; use the approved Entra-backed identity model. AIM uses Microsoft Graph and just-in-time provisioning. |
+| Control which groups are visible in Databricks | Review Manage filters. No filters means all groups are discoverable; filters are not a user sign-in restriction or a substitute for workspace permissions. |
+| Deny automatic access for specific identities | Review Manage identities. The account-wide denylist can block selected users, groups and service principals, including transitive group members. Approve any changes and test impact. |
+| AIM readiness report | Run as account admin and investigate identity external-ID mismatches, group membership drift and non-federated workspaces before migration or cutover. |
+| Identity provider sync (SCIM) | Check whether a token exists, then independently verify the Entra enterprise application's provisioning status, scope, recent successful synchronization and provisioning logs. A generated token alone does not establish that synchronization is running. |
+
+AIM and account-level SCIM can run in parallel during a planned migration. SCIM continues to manage its original identities while the team validates AIM. Do not disable an existing connector or revoke a token merely because AIM is enabled. Reconcile external IDs against Entra object IDs, assess nested group membership and service principals, update name-based automation to use stable identifiers, and test workspace access, Unity Catalog grants, job run-as and group removal. Follow the official SCIM retirement sequence after approval; stale SCIM-origin memberships may need separately approved cleanup. Account identity provisioning is separate from workspace entitlement and data authorization.
+
+Official documentation: [AIM overview](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/), [group visibility filters](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/group-visibility-filters), [account access denylist](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/account-access-denylist), [readiness report](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/readiness-report), [SCIM-to-AIM migration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/migrate-to-aim).
 
 ### 4.1 Account SCIM onboarding — Entra ID to Databricks
 
