@@ -574,6 +574,97 @@ For a storage credential, keep privileges restricted to the platform provisionin
 
 ### Lab 6 — Classic compute policies and serverless usage
 
+#### Compute selection and access-mode administration
+
+Choose the workload's compute type first, then its security access mode (for classic clusters), then the policy and execution identity. These are separate controls.
+
+| Compute resource | Execution plane | Platform engineering use |
+|---|---|---|
+| Serverless notebooks, jobs and pipelines | Databricks-managed serverless plane | Preferred where supported by networking, libraries, workload and cost requirements; no VM sizing or DBR selection |
+| All-purpose compute | Classic plane in the Azure subscription | Interactive development, debugging and workloads requiring classic configuration; enforce idle shutdown |
+| Jobs compute | Classic plane in the Azure subscription | Scheduled workloads requiring classic networking or runtime capabilities; job-created clusters normally terminate after execution |
+| Instance pools | Classic plane in the Azure subscription | Pre-warmed instances for classic cluster startup and scaling; idle pool instances still incur Azure VM costs even when Databricks DBUs are not charged |
+| SQL warehouses | Serverless for serverless warehouses; classic plane for Pro and Classic warehouses | SQL, BI and dashboards; govern size, concurrency, auto-stop and CAN USE separately |
+
+```mermaid
+flowchart TD
+  W[Workload] --> S{SQL or BI?}
+  S -->|Yes| Q[SQL warehouse: serverless preferred if supported]
+  S -->|No| C{Serverless compatible and approved?}
+  C -->|Yes| SL[Serverless notebook, job or pipeline]
+  C -->|No| I{Interactive or scheduled?}
+  I -->|Interactive| A[All-purpose compute]
+  I -->|Scheduled| J[Jobs compute]
+  A --> M{Classic access mode}
+  J --> M
+  M --> ST[Standard: individual user isolation]
+  M --> D[Dedicated: assigned user or group]
+  ST --> P[Approved compute policy and UC permissions]
+  D --> P
+```
+
+**Apply this to our reference architecture:** the development team can use serverless or approved Standard all-purpose compute. Production jobs use serverless where the required private connectivity and dependencies are supported, otherwise approved classic jobs compute. For an on-premises Oracle ingestion workload, use classic VNet-injected compute if the serverless private network path is not supported or approved. Do not assume that the spoke NSGs and UDRs govern serverless egress; review NCC and the serverless network controls separately.
+
+| Classic access mode | Standard (formerly Shared) | Dedicated (formerly Single User) |
+|---|---|---|
+| Execution security | Lakeguard isolates users on shared compute | Compute assigned to a user or supported group; group assignment uses the group's data permissions |
+| Suitable workloads | Collaborative SQL, Python and supported Scala workloads | Classic ML runtimes, GPU, R and workloads using unsupported Standard APIs |
+| Governance | Each user must have appropriate Unity Catalog privileges | Scope the assigned principal carefully; group permissions can differ from an individual member's grants |
+
+Standard mode does not support R, RDD APIs, Scala SparkContext/sqlContext, DBR ML or GPU-enabled classic compute. API and language restrictions vary by runtime; consult the current limitation matrix. Prefer DataFrame APIs and approved dependencies; reserve Dedicated compute for a justified exception. Dedicated group access is not the same isolation model as Standard. Do not assign broad groups to Dedicated production compute.
+
+**Workspace configuration procedure**
+
+1. Workspace > Compute > Create compute. Choose an approved compute policy and workload type.
+2. For classic compute, open Advanced and review Access mode. Select Standard or Dedicated deliberately. If the policy permits Auto, verify the resolved access mode.
+3. Configure the supported runtime, node type, worker range, tags and idle termination. For scheduled workloads, configure job compute and the job's run-as service principal.
+4. For Dedicated group compute, verify current runtime prerequisites, group membership, compute permissions, workspace object permissions and group Unity Catalog access.
+5. Workspace admin > Settings > Compute > Enforce User Isolation (where the setting is available). Prevent creation/start of legacy No isolation shared compute. Existing running legacy clusters require a controlled restart/migration; the setting does not make them compliant while running. Newly created workspaces may no longer offer the legacy mode.
+6. Test with representative non-admin users, including a negative UC access test and an attempt to create compute outside the approved policy.
+
+The classic cluster API exposes the access-mode selection through `data_security_mode`. The serverless jobs performance setting is unrelated to the Standard classic security access mode.
+
+#### Runtime lifecycle, Photon and serverless environments
+
+| Control | Platform engineer action |
+|---|---|
+| Classic Databricks Runtime (DBR) | Maintain a supported LTS allow-list in compute policies; validate dependency and Spark compatibility in DEV/QA before promoting to production |
+| Runtime upgrades | Track support deadlines, regression tests, workload owners and an approved upgrade window; use non-LTS only for justified requirements |
+| Photon | Review the engine setting, benchmark representative workloads and compare elapsed time and total cost, rather than assuming a higher DBU rate necessarily means higher total cost |
+| Serverless environment version | Pin an applicable supported version for jobs/notebooks, test dependencies, and track version retirement independently of classic DBR upgrades |
+
+Example supported LTS releases from the official Azure Databricks runtime table (review availability before configuring policies):
+
+| Runtime | Apache Spark | Initial release | End of support |
+|---|---|---|---|
+| 17.3 LTS | 4.0 | 22 October 2025 | 22 October 2028 |
+| 18 LTS | 4.1 | 10 June 2026 | 10 June 2029 |
+
+Do not assume all GA releases automatically become LTS. Follow the release-specific lifecycle and published dates; the newer lifecycle has a feature phase followed by LTS support measured from initial GA, whereas earlier non-LTS releases generally have a six-month support period.
+
+Photon is enabled for serverless compute and SQL warehouses. The classic compute and classic pipeline UI also enable Photon by default, but the setting can be configured; check the actual deployed configuration and policy. For classic compute creation via API, explicitly configure `runtime_engine: PHOTON` if required; pipeline API configurations use `photon: true`. Measure any performance/cost improvements using representative workloads.
+
+Serverless notebooks and jobs use environment versions, not classic DBR selection. In a notebook, open the Environment panel; for a job, configure the environment and associate the appropriate task with it. In applicable job definitions, use `environments[].spec.environment_version` and the task's `environment_key`. Pin approved dependencies and test version upgrades. Databricks manages the underlying server independently of the client environment version.
+
+#### Compute administration acceptance checks
+
+| Test | Expected outcome |
+|---|---|
+| Development user creates classic compute | Only authorized policies, approved runtime and size limits are available |
+| Two Standard compute users query governed data | Each receives only the data permitted by their own Unity Catalog grants and policies |
+| Dedicated access | Only approved principals can use compute; verify the assigned identity's data privileges |
+| Production scheduled job | Approved run-as service principal, appropriate compute selection and termination behavior |
+| Serverless job | Approved environment, network path, dependencies, usage policy and billing attribution |
+| SQL warehouse | Approved user group has CAN USE; scale and auto-stop configured |
+| Runtime maintenance | Supported versions and tested upgrade plan; exceptions recorded |
+
+Official configuration references:
+
+- [Choose compute](https://learn.microsoft.com/en-us/azure/databricks/compute/choose-compute), [job compute](https://learn.microsoft.com/en-us/azure/databricks/jobs/compute), [instance pools](https://learn.microsoft.com/en-us/azure/databricks/compute/pool-index), [SQL warehouse types](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/warehouse-types).
+- [Standard compute](https://learn.microsoft.com/en-us/azure/databricks/compute/standard-overview), [limitations](https://learn.microsoft.com/en-us/azure/databricks/compute/access-mode-limitations), [Dedicated compute](https://learn.microsoft.com/en-us/azure/databricks/compute/dedicated-overview), [Dedicated group access](https://learn.microsoft.com/en-us/azure/databricks/compute/group-access), [Enforce User Isolation](https://learn.microsoft.com/en-us/azure/databricks/security/enforce-user-isolation).
+- [Runtime releases and support dates](https://learn.microsoft.com/en-us/azure/databricks/release-notes/runtime/releases), [runtime lifecycle](https://learn.microsoft.com/en-us/azure/databricks/release-notes/runtime/databricks-runtime-ver), [Photon](https://learn.microsoft.com/en-us/azure/databricks/clusters/photon).
+- [Serverless environments and dependencies](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/dependencies), [environment version release notes](https://learn.microsoft.com/en-us/azure/databricks/release-notes/serverless/environment-version/).
+
 #### Official UI screenshots — hands-on practice
 
 Source: Microsoft Learn / Azure Databricks documentation. These are vendor example screens, not our environment. Use Azure-compatible VM types and the approved policy rather than copying the screenshot's example values.
