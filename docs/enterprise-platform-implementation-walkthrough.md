@@ -954,6 +954,151 @@ In the account console, open Usage > Budgets > Create budget. Choose the workspa
 
 [Source: Databricks Unity Gateway budgets article](https://www.databricks.com/blog/introducing-ai-spend-controls-unity-ai-gateway). These are actual account budget monitoring screens for the specialized Unity Gateway use case, not general compute budget creation. For ordinary compute use Resource types: All and approved monthly notifications; do not assume that the special Unity Gateway blocking behavior applies. [Current Azure Databricks budget procedure](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
 
+#### Instance pools and SQL warehouse administration
+
+Instance pools solve classic compute start and scale latency; SQL warehouses serve SQL and BI workloads. They are distinct resources. Serverless compute and SQL warehouses do not attach to customer-managed classic instance pools.
+
+**Pool lifecycle architecture**
+
+```mermaid
+flowchart LR
+  subgraph AZ["BU Azure subscription — classic compute VNet"]
+    VM["Azure VM capacity / quota"] --> POOL["Instance pool: ready VMs, maximum capacity"]
+    POOL -->|Acquire driver / worker| JOB1["Reconciliation job cluster"]
+    POOL -->|Acquire driver / worker| JOB2["Payment ingestion job cluster"]
+    JOB1 -->|Release| POOL
+    JOB2 -->|Release| POOL
+    POOL -->|Excess idle exceeds TTL| DEL["Release Azure instances"]
+  end
+  POLICY["Platform-owned job policy + pool ACL"] -. Controls .-> JOB1
+  POLICY -. Controls .-> JOB2
+  POOL --> B["Idle: Azure infrastructure cost, no DBUs"]
+  JOB1 --> COST["Attached: DBU + Azure infrastructure"]
+  JOB2 --> COST
+  classDef azure fill:#e6f2ff,stroke:#0078d4,color:#17365d
+  classDef dbx fill:#fff0eb,stroke:#ff3621,color:#702218
+  class VM,DEL,B azure
+  class POOL,JOB1,JOB2,POLICY,COST dbx
+```
+
+| Pool setting | Operational meaning |
+|---|---|
+| Minimum idle instances | Warm capacity retained continuously; idle timeout does not terminate these minimum instances |
+| Maximum capacity | Total idle plus allocated instances, not a worker limit for each cluster; if exhausted, provisioning or scaling can fail |
+| Idle instance auto termination | Releases excess idle instances above the minimum after the configured period |
+| Instance type | All instances in a given pool share that VM type; separate pools can be used for driver and workers |
+| Preloaded runtime | Preloads the chosen supported runtime to reduce launch time for matching clusters; test actual startup |
+| Azure availability | On-demand for predictable processing; spot or fallback for approved interruption-tolerant workloads |
+| Tags | Pool tags for Azure infrastructure attribution; also tag the consuming compute for Databricks attribution |
+
+**Create and administer a classic pool**
+
+1. Workspace > Compute > Pools > Create Pool. By default pool creation is restricted to workspace admins; review the Allow pool creation entitlement and delegate only when necessary.
+2. Enter a clear environment/workload name, approved Azure VM type, availability, minimum idle, maximum capacity, idle timeout, runtime preload and tags. Confirm regional vCPU quota, subnet capacity, policy compatibility and supported SKU.
+3. Create > pool > Permissions. Grant CAN ATTACH TO to authorized groups or service principals; CAN MANAGE to platform operators. Pool access does not independently grant cluster creation or UC access.
+4. In Compute > Create compute or job compute settings, select the allowed pool in Driver Type and Worker Type. For API configuration use `driver_instance_pool_id` and `instance_pool_id`. Create a separate pool-enabled policy; do not try to attach a pool to the earlier example policy that forbids pools.
+5. Run a test job, measure time to ready, verify instances return after termination, and confirm idle capacity and actual charges. Test a capacity exhaustion scenario only in non-prod.
+6. Before deleting a pool, inventory jobs and clusters using it, migrate consumers, then delete through Databricks. Existing running clusters can lose ability to scale and stopped clusters using a deleted pool cannot start.
+
+![Official Databricks pool permissions](https://learn.microsoft.com/en-us/azure/databricks/_static/images/compute/pool-acl.png)
+
+[Source: Connect to pools](https://learn.microsoft.com/en-us/azure/databricks/compute/pool-index). Vendor UI example.
+
+Illustrative policy fragment for an explicitly approved driver and worker pool; substitute actual IDs securely at deployment and review conflicting node-type rules:
+
+```json
+{
+  "cluster_type": {"type":"fixed","value":"job"},
+  "driver_instance_pool_id": {"type":"fixed","value":"<approved-driver-pool-id>"},
+  "instance_pool_id": {"type":"fixed","value":"<approved-worker-pool-id>"}
+}
+```
+
+For spot workers use a separate on-demand driver pool; an all-spot pool used for both driver and workers exposes both to eviction. For deadline-critical banking jobs, favor on-demand pools where startup latency justifies standing cost. Validate runtime, resilience and fallback behavior.
+
+**Pool economics and capacity example**
+
+Three simultaneous reconciliation jobs each need one driver and up to four workers. If they share one on-demand pool, peak allocation is 15 instances. A design with two additional warm idle instances would need up to 17 total pool capacity, subject to Azure quotas/subnet headroom and actual workload concurrency. Two always-idle VMs consume 1,440 VM-hours over 30 days, even with no Databricks DBUs for those idle instances. If classic startup latency is acceptable, start with min idle zero and measure; if serverless meets the workload requirements, consider it instead. Size maximum capacity for demand and fault tolerance, not only cost.
+
+**SQL warehouse architecture — size vs concurrency**
+
+```mermaid
+flowchart LR
+  BI["Power BI / Tableau / SQL clients"] --> Q["SQL warehouse query queue"]
+  Q --> SMALL["Cluster 1 — selected size"]
+  Q --> NEXT["Cluster 2 — same size"]
+  Q --> MORE["Additional clusters up to configured max"]
+  SMALL --> UC["Unity Catalog governed data"]
+  NEXT --> UC
+  MORE --> UC
+  MON["Query profile + queue time + billing"] -. informs .-> Q
+  SIZE["Increase size if single query is resource-bound"] -.-> SMALL
+  SCALE["Increase max clusters for concurrent load"] -.-> MORE
+  classDef dbx fill:#fff0eb,stroke:#ff3621,color:#702218
+  class Q,SMALL,NEXT,MORE,UC,MON dbx
+```
+
+| Warehouse type | Compute location | Admin selection |
+|---|---|---|
+| Serverless | Databricks-managed compute plane | Recommended for supported BI/SQL workloads; IWM manages query admission and rapid autoscaling |
+| Pro | Customer Azure subscription, classic compute plane | For requirements that need classic networking, unavailable serverless features or validated exceptions |
+| Classic | Customer Azure subscription, classic compute plane | Basic entry-level SQL workloads where required; fewer performance features |
+
+Both Pro and Serverless have Photon and Predictive I/O. Serverless adds Intelligent Workload Management. All warehouse types have a workspace hostname and warehouse-specific HTTP path for client connectivity. See [the Power BI and client connectivity lab](databricks-client-connectivity-runbook.md).
+
+**Create and configure a warehouse**
+
+Workspace > SQL Warehouses > Create SQL warehouse. Select name and type, size, min/max cluster count, auto-stop and tags. To modify an existing warehouse, use its Edit action. Check the actual workspace's options and pricing. Pro and classic need Azure vCPU quota and customer subnet capacity; allow headroom for service reprovisioning and autoscaling.
+
+![Official Databricks SQL warehouse configuration](https://learn.microsoft.com/en-us/azure/databricks/_static/images/compute/sql-warehouse-config.png)
+
+[Source: Create a SQL warehouse](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create-sql-warehouse). Vendor example; actual UI may differ.
+
+| Setting | Meaning / guidance |
+|---|---|
+| Cluster size | Per-cluster resources; typically 2X-Small through 4X-Large, with 5X-Large in Public Preview for Pro/Serverless. Benchmark representative workload before choosing; there is no universal smallest size recommendation. |
+| Minimum clusters | Baseline while warehouse is running; one is a reasonable starting point for many workloads |
+| Maximum clusters | Horizontal concurrency scale ceiling; measure queueing and query profile before increasing |
+| Auto-stop Serverless | Default 10 minutes, UI minimum 5 minutes; API can configure 1 minute |
+| Auto-stop Pro / Classic | Default 45 minutes, minimum 10 minutes; balance idle cost against slower restart |
+| Statement timeout | Warehouse-level query timeout where supported; coordinate BI/ETL long-running requests |
+| Tags | Business unit, environment, application and cost center |
+
+A maximum cluster setting is not an absolute transient node cap: during periodic recycling, an old and replacement cluster can overlap. Confirm Azure capacity and actual cost. Auto-stop applies after inactivity; active queries or result fetching may keep a warehouse running.
+
+**Warehouse permissions — current ACL model**
+
+| Permission | Typical use |
+|---|---|
+| No permissions | No usable warehouse access |
+| CAN VIEW | Authorized read-only support visibility, including supported monitoring and query history; cannot execute queries |
+| CAN USE | BI/analyst groups and approved service principals; run queries |
+| CAN MONITOR | Delegated troubleshooting/power users, including execution and query history/profile access |
+| CAN MANAGE | Platform administrators responsible for configuration, lifecycle and ACL |
+| IS OWNER | Owner permission; assigned automatically to creator, review ownership |
+
+Use the warehouse menu > Permissions. Grant groups instead of individual users. CAN MONITOR is not a read-only role; grant CAN VIEW where appropriate and restrict exposure of query metadata. Warehouse ACLs are independent from SQL entitlements, catalog workspace binding and UC privileges. Validate with non-admins.
+
+**Financial services operational cases**
+
+| Scenario | Initial configuration (illustrative) | What to test and improve |
+|---|---|---|
+| Morning finance BI refresh and dashboard surge | Shared Serverless warehouse, Small or Medium after benchmark, min 1 / max 3, auto-stop 10 min | Measure p95 response, queue time, refresh and cost; increase max only for concurrency bottleneck |
+| Monthly regulatory reporting / heavy individual SQL | Isolated warehouse if SLA or segregation requires; benchmark Medium/Large | Review spill, scan, joins and query plan; increase size only when resource-bound |
+| Federated data source reachable only over approved classic hybrid route | Pro warehouse; min 1, bounded max and idle stop selected against cold-start SLA | Confirm private egress, database latency, Azure quota and data authorization |
+| High-frequency classic jobs that cannot use serverless | On-demand warm pool with approved minimum idle and capacity | Compare ready time and cost per successful run; reduce unused warm VMs |
+| Noncritical testing jobs | Separate spot worker pool with on-demand driver; or serverless if supported | Measure eviction/retry impact; do not apply to deadline-critical workloads without approval |
+
+Avoid one warehouse per Power BI user. Shared warehouses can improve utilization, while separate warehouses may be justified for workloads with different isolation, SLA or cost allocation requirements. Compare query performance and full cost before/after a change.
+
+**Runbook checks**
+
+- Pool: authorized user can attach; unauthorized user cannot; pool capacity, idle TTL and node quota are recorded; supported runtime and driver allocation verified; warm-idle Azure cost tracked.
+- Warehouse: approved BI group CAN USE, support visibility least privilege, unauthorized group denied; SQL query and refresh test; test single-query spill vs concurrency queue; verify auto-stop and billing tags.
+- Operational evidence: monitor warehouse Running clusters, query history/profile, start/stop/scale events, and billing. Capture before/after cost and response time; do not claim savings before measurement.
+
+Official references: [Pool creation and ACL](https://learn.microsoft.com/en-us/azure/databricks/compute/pool-index) · [Pool configuration](https://learn.microsoft.com/en-us/azure/databricks/compute/pools) · [Pool best practices](https://learn.microsoft.com/en-us/azure/databricks/compute/pool-best-practices) · [Warehouse types](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/warehouse-types) · [Warehouse settings and ACL](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create-sql-warehouse) · [Sizing and queuing](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/warehouse-behavior).
+
 #### Financial services FinOps — prevent, measure, optimize
 
 The platform engineer owns technical guardrails and operational remediation; the business unit and FinOps own cost allocation, budget and workload value. Optimize cost per successful business outcome while protecting production SLAs and security controls.
