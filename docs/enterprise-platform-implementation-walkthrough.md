@@ -954,6 +954,132 @@ In the account console, open Usage > Budgets > Create budget. Choose the workspa
 
 [Source: Databricks Unity Gateway budgets article](https://www.databricks.com/blog/introducing-ai-spend-controls-unity-ai-gateway). These are actual account budget monitoring screens for the specialized Unity Gateway use case, not general compute budget creation. For ordinary compute use Resource types: All and approved monthly notifications; do not assume that the special Unity Gateway blocking behavior applies. [Current Azure Databricks budget procedure](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
 
+#### Financial services FinOps — prevent, measure, optimize
+
+The platform engineer owns technical guardrails and operational remediation; the business unit and FinOps own cost allocation, budget and workload value. Optimize cost per successful business outcome while protecting production SLAs and security controls.
+
+```mermaid
+flowchart LR
+  BU["BU owner + FinOps: budget, SLA and cost centre"] --> P["Platform engineer: compute policies, tags, quotas, auto-stop"]
+  P --> C["Classic compute / serverless / SQL / jobs"]
+  C --> DB["Databricks billing + query/job/compute system tables"]
+  C --> AZ["Azure Cost Management: VM, disk, storage, network and shared services"]
+  DB --> DASH["BU chargeback / anomaly dashboard / alerts"]
+  AZ --> DASH
+  DASH --> TRIAGE["Support: identify owner, cause and business impact"]
+  TRIAGE --> OPT["Right-size, tune workload, remove idle usage, test"]
+  OPT --> P
+  classDef azure fill:#e6f2ff,stroke:#0078d4,color:#17365d
+  classDef dbx fill:#fff0eb,stroke:#ff3621,color:#702218
+  class AZ,BU azure
+  class DB,P,C,DASH,OPT dbx
+```
+
+| Platform area | Prevention / optimization | Operational evidence |
+|---|---|---|
+| Classic interactive | Restrict Personal and Unrestricted; enforce approved VM types, LTS, autoscale bounds, DBU/h, resource counts, idle termination | Policy compliance, node utilization, actual idle time, cluster ownership |
+| Classic scheduled compute | Prefer jobs compute over leaving all-purpose clusters running for schedules; reuse only as justified; set job timeouts, bounded retries, concurrency and right-sized workers | Cost per successful run, retries, p95 duration, failure rate |
+| Serverless notebooks/jobs/pipelines | Choose appropriately; attach serverless usage policy and tags to supported workloads; set job timeout, avoid excessive concurrency; evaluate performance mode / rate limits where supported | Billing by workload, identity, runtime, environment and tags |
+| SQL warehouses | Set auto-stop, suitable size and maximum clusters; use Serverless where approved and benchmark; consolidate or isolate workloads based on concurrency and SLA | Queue time, execution/fetch time, idle/ready time, query history and cost per query |
+| BI consumption | Optimize DirectQuery/Import choice, refresh frequency, query folding and aggregation; avoid excessive refreshes or runaway query fans | Power BI refresh history and query warehouse monitoring |
+| Pools | Keep minimum idle instances low or zero where startup SLA allows; configure pool idle termination; delete unused pools after review | Idle Azure VM spend (idle pool instances are still billed by Azure) |
+| Storage / network | Monitor data growth, redundant copies, logging retention, unnecessary cross-region transfers and inactive endpoints; apply approved retention rules | Azure cost by meter/resource, storage capacity, backup and retention obligations |
+| Commitments / discounts | Finance and cloud owners evaluate reserved/savings plan capacity for eligible stable Azure compute and Databricks commitment discounts after baselining | Effective billed cost and utilization of commitments |
+
+Never disable network isolation, audit logs, governance or required redundancy just to save money. Production month-end, reconciliation and regulatory workloads must remain protected by SLA-aware change control.
+
+**1. Provision cost attribution up front**
+
+Maintain generic tags such as `bu=finance`, `env=prd`, `cost_center=FIN-0001`, `application=ledger`, `owner_team=data-platform`. Use policy-fixed tags for classic compute, warehouse tags, and serverless usage policies for supported workloads. Confirm tags in actual usage records. Do not include personal or regulated data in tags. Historic records cannot gain tags retroactively; allocate untagged cost explicitly rather than dropping it.
+
+**2. Configure two complementary budget systems**
+
+- Databricks account console > Usage > Budgets > Create budget. Filter by workspace and resource tags; choose resource types All for standard compute. Enter monthly thresholds in USD and approved notification recipients. Example USD 10,000 monthly budget with notifications at 50%, 80%, 100% and 120%: USD 5,000, 8,000, 10,000 and 12,000. These thresholds are illustrative, not a recommendation based on measured cost.
+- Azure portal > Cost Management > select subscription or approved resource scope > Budgets > Add. Set budget amount, actual and forecast notifications, and accountable owners. Separately analyze Azure VM/disk, storage, networking, firewall, private endpoints and monitoring costs.
+- The ordinary budgets notify; they do not stop workloads automatically. Databricks has specialized blocking controls for some AI use cases, not general SQL/cluster budget blocking. Do not implement destructive automatic production shutdown at a threshold.
+- Databricks bills and Azure billing views can overlap for Databricks charges. Reconcile against invoices and distinguish list-price estimates from actual effective negotiated charges. Avoid double counting; convert currencies consistently.
+
+**3. Monitor usage and estimate cost with system tables**
+
+Grant approved read access to the relevant system schemas/tables for the FinOps reporting identity. Create an AI/BI dashboard and SQL alerts using the following example queries. Treat missing tags as unallocated, include signed usage corrections, and distinguish SKU/unit metrics. These are read-only examples, not executed against a live account.
+
+```sql
+SELECT usage_date,
+       workspace_id,
+       coalesce(custom_tags['bu'], 'unallocated') AS business_unit,
+       coalesce(custom_tags['env'], 'unallocated') AS environment,
+       sku_name,
+       SUM(usage_quantity) AS dbus
+FROM system.billing.usage
+WHERE usage_date >= date_sub(current_date(), 30)
+  AND usage_unit = 'DBU'
+GROUP BY 1, 2, 3, 4, 5
+ORDER BY usage_date DESC, dbus DESC;
+```
+
+Estimate USD list cost using the effective price for each usage record. Check price currency, unmatched SKU/time ranges and workspace scoping; do not treat this as an invoice. Use the cost system table if approved and available (Beta, includes add-on costs).
+
+```sql
+SELECT u.workspace_id,
+       coalesce(u.custom_tags['bu'], 'unallocated') AS business_unit,
+       coalesce(u.custom_tags['env'], 'unallocated') AS environment,
+       u.sku_name,
+       SUM(u.usage_quantity * p.pricing.effective_list.default) AS estimated_usd
+FROM system.billing.usage u
+JOIN system.billing.list_prices p
+  ON u.cloud = p.cloud
+ AND u.sku_name = p.sku_name
+ AND u.usage_unit = p.usage_unit
+ AND u.usage_end_time >= p.price_start_time
+ AND (p.price_end_time IS NULL OR u.usage_end_time < p.price_end_time)
+WHERE u.usage_date >= date_sub(current_date(), 30)
+  AND p.currency_code = 'USD'
+GROUP BY 1, 2, 3, 4
+ORDER BY estimated_usd DESC;
+```
+
+Drill down using:
+
+| Table / source | What to review |
+|---|---|
+| `system.billing.usage` | SKU, workspace, workload metadata, tags and run-as identity where populated |
+| `system.billing.list_prices` | Historical list prices and currency |
+| `system.compute.node_timeline` | Classic CPU/memory utilization and node lifetimes where available |
+| `system.compute.clusters` | Historical cluster settings and owner (join by workspace/cluster and relevant time) |
+| `system.query.history` | SQL / supported query durations, queue and scan/fetch patterns, client identity |
+| `system.compute.warehouse_events` | SQL warehouse start/stop and scale events |
+| `system.lakeflow.job_run_timeline` | Job outcomes, duration and repeat failures |
+| Azure Cost Analysis | Infrastructure bills, shared network, storage and other Azure charges |
+
+System table availability and permissions may vary; do not expose raw query text or sensitive metadata to an unrestricted dashboard audience.
+
+**4. Control newer serverless capabilities independently**
+
+Serverless usage policies attribute usage, not impose a general spend ceiling. Serverless notebooks have a default interactive query timeout (documented as 2.5 hours); workspace admins can adjust it in Settings > Compute > Serverless interactive queries, and users can override it for a notebook. Validate the timeout and workload needs. Where approved, the Serverless Compute Rate Limit Beta can cap Spark executor autoscaling for supported jobs/pipelines through automated compute objects; each workload receives its own limit and it is not a monthly financial cap. Review availability, interactions and cost impact before enabling previews.
+
+**5. Operate the cost incident workflow**
+
+| Frequency | Platform engineer action |
+|---|---|
+| Daily | Review prior-day DBUs and list cost, budget thresholds, top workspaces/jobs/warehouses, untagged usage and anomalies |
+| Weekly | Identify idle clusters, overly large nodes, retry storms, SQL query bottlenecks and unexpectedly persistent warehouses; agree remediation with owners |
+| Monthly | Reconcile actual Azure and Databricks invoices, charge back to BUs, review approved exceptions and capacity needs |
+| Quarterly | Review policies and access, lifecycle/upgrade plans, commitment utilization and unit-cost improvement |
+
+For a spike: identify when and where it started, whether spend is justified (for example month-end), correlate with recent deployments and query/job run IDs, and confirm criticality. For approved non-prod idle resources, terminate through supported Databricks controls; do not directly delete VMs in the managed resource group. For PROD, coordinate with the incident owner before canceling jobs, stopping warehouses or changing capacity. Tune, retest SLA and security, compare before/after cost per successful run and document the outcome.
+
+**6. Illustrative cost-saving cases**
+
+| Scenario | Action | How to verify |
+|---|---|---|
+| 20 development clusters left idle two excess hours each on 22 workdays | Reduce idle termination to approved 15–30 minutes and restrict cluster count | 880 avoided cluster-hours; at an illustrative 5 DBU/h, 4,400 DBUs avoided plus eligible Azure VM cost. Use measured idle hours and rates for actual savings. |
+| Finance overnight reconciliation executes on a permanently running shared cluster | Move scheduled runs to job compute or validated serverless; size by measured run duration | Compare successful-run cost and SLA, including startup and retries |
+| BI team refreshes a large semantic model every 15 minutes without a freshness requirement | Agree refresh cadence and incremental strategy; optimize queries | Cost per refresh, freshness SLA, warehouse ready/fetch time |
+| Risk modelling creates multiple oversized GPU clusters | Require Dedicated Power User policy, approved GPU family, per-user count and expiration of exception | Actual GPU utilization and model-training cost; do not replace necessary GPU workload with an incompatible resource |
+| Repeated failures re-run full ingestion | Add checkpoints/idempotency, bounded retries, timeout and alerts | Fewer repeated compute hours and correct reconciliation counts |
+
+Official sources: [Databricks cost management controls](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/) · [Cost system tables and example queries](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables) · [Account budgets](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets) · [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) · [Warehouse monitoring](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/monitor) · [Azure Cost Management budgets](https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-acm-create-budgets).
+
 ### Lab 6A — Client connectivity and integration support
 
 [Open the Databricks client connectivity runbook](databricks-client-connectivity-runbook.md) for architecture diagrams, Power BI, Tableau, JDBC/ODBC, Python, dbt, SQL REST, ADF job invocation and external data connectivity. The request-to-closure procedure includes private network paths, SCIM/UC permissions, hostname and HTTP path handoff, CloudFetch, service identities and troubleshooting. Official Power BI connection screenshots are included.
