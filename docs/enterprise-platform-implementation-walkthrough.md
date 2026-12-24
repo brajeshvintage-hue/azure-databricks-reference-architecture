@@ -944,6 +944,148 @@ A finance team discovers an idle development cluster and multiple costly interac
 
 [Source: serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies). Workspace admin: select approved workspace bindings and cost tags (for example BU and environment). Grant access to the appropriate team and ensure existing workloads are explicitly updated. This feature is documented as Public Preview; confirm availability. For budget alerts, account console > Usage > Budgets > Create budget. [Official budget guide](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
 
+#### Serverless governance — access, performance modes and chargeback
+
+Serverless administration has three independent controls: access to a compute object, cost-performance configuration on the workload, and attribution/monitoring. Serverless usage policies are not permission boundaries or hard spending limits. Unity Catalog, workspace permissions and serverless networking remain separate controls.
+
+```mermaid
+flowchart LR
+  ID["Entra users / groups / workload principals"] --> ACL["Serverless compute object CAN USE"]
+  ACL --> INT["Interactive notebooks / Connect"]
+  ACL --> AUTO["Automated jobs / Lakeflow pipelines"]
+  AUTO --> MODE{"Performance target"}
+  MODE --> STD["STANDARD"]
+  MODE --> FAST["PERFORMANCE_OPTIMIZED"]
+  STD & FAST & INT --> ATTR["Resource usage policy + tags"]
+  ATTR --> BILL["system.billing.usage"]
+  BILL --> PRICE["Effective list price / cost reconciliation"]
+  PRICE --> BUD["Budgets, alerts and BU chargeback"]
+  BUD --> REVIEW["FinOps + platform review"]
+  REVIEW -. Feedback .-> MODE
+  classDef azure fill:#e6f2ff,stroke:#0078d4,color:#17365d
+  classDef dbx fill:#fff0eb,stroke:#ff3621,color:#702218
+  class ID,BUD azure
+  class ACL,INT,AUTO,STD,FAST,ATTR,BILL,PRICE dbx
+```
+
+**Serverless access administration (where the compute objects are available)**
+
+The current Azure Databricks management documentation describes two built-in objects: Default Interactive Compute (notebooks/Databricks Connect), and Default Automated Compute (jobs and Spark Declarative Pipelines on Lakeflow). All workspace users initially have CAN USE; a workspace admin can limit the grants. This is separate from serverless usage policy access and from SQL warehouse permissions.
+
+![Official Databricks serverless compute object list](https://learn.microsoft.com/en-us/azure/databricks/_static/images/serverless-compute/serverless-compute-objects.png)
+
+1. Workspace > Compute > Serverless tab. Review both objects and their Edit permissions menus.
+2. For interactive compute, grant CAN USE to approved development groups. For automated compute, retain access for approved job and pipeline run-as identities and any principals needed to operate those workloads.
+3. Before removing the broad All Users grant, inventory existing workloads and dependencies, test with representative users, and prepare an approved rollback. Loss of access can break notebook attachment and automated workloads.
+4. Reserve CAN MANAGE for delegated platform admins. Validate UC access, NCC/network paths and SQL warehouse access independently.
+5. Where approved and supported, evaluate serverless rate limits (Beta) for automated compute objects. These constrain supported autoscaling, not total account spending.
+
+[Official access management](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/manage-serverless-compute). Vendor screenshot; verify availability in the workspace.
+
+**Performance modes for supported serverless automated workloads**
+
+| Control | Performance optimized | Standard |
+|---|---|---|
+| API value | `PERFORMANCE_OPTIMIZED` | `STANDARD` |
+| Startup | Typically under a minute | Typically 4–6 minutes, dependent on availability |
+| Scaling | Faster warm capacity | May scale up more slowly |
+| Billing | More DBUs for comparable workload in exchange for speed | Fewer DBUs for comparable workload; same SKU and unit rate |
+| Default | Jobs and pipelines default to performance optimized, unless configured otherwise | Deliberate choice for batch work meeting SLA |
+
+Evaluate Standard first for scheduled, backfill and overnight work. Choose Performance Optimized when measured runtime and startup needs justify it, not simply because a workload runs in production. No fixed percentage of savings is guaranteed. The setting does not apply to interactive serverless notebooks, classic tasks, SQL warehouses themselves or AI Runtime tasks. Certain refresh operations have their own performance-mode settings.
+
+**Portal and automation procedure**
+
+- Jobs & Pipelines > select a job with serverless tasks > Job details > Performance optimized. Turn off for Standard. CAN MANAGE on the job is required; applies to subsequent runs.
+- For a triggered pipeline, choose performance target on the schedule/job that runs it. Manually triggered and built-in continuous pipeline runs normally use performance optimized, with documented exceptions. To configure continuous pipeline standard mode, use a continuous job as documented.
+- In Declarative Automation Bundles, set `performance_target: STANDARD` on the job resource with a compatible CLI; alternatively configure the Jobs API or Terraform if that is the approved ownership model. Do not manage the same job in two systems.
+- Current Jobs API supports setting `performance_target` in one-time `runs/submit` requests. Omitting the field uses performance optimized. Run-now or repair may override just that run; job reset must preserve the intended setting. Older guidance saying one-time runs cannot use Standard is superseded.
+
+Illustrative Jobs API update body for `POST /api/2.2/jobs/update` (use approved OAuth and a real job ID):
+
+```json
+{
+  "job_id": 123456789,
+  "new_settings": {
+    "performance_target": "STANDARD"
+  }
+}
+```
+
+**Financial services performance-mode experiment**
+
+| Workload | Initial choice | Validation |
+|---|---|---|
+| Overnight ledger reconciliation before next-morning reporting | Standard if completion window permits | End-to-end time including startup, data reconciliation, downstream availability, DBUs per successful run |
+| Time-sensitive fraud feature processing or payment data arrival | Performance Optimized if justified | Data freshness, p95 start/end-to-end latency, queueing, DBUs |
+| Historical risk data backfill | Standard | Batch completion, resource limits, correct output, cost |
+| Month-end close nearing reporting deadline | Performance Optimized exception where benchmark supports | SLA attainment versus incremental DBUs; approval and expiry |
+
+Run equivalent work with the same input snapshot, output validation and comparable concurrent load in both modes. Record job and run IDs, start-to-finish time, status, result checks and billed usage. Example only: 100 DBUs in performance optimized versus 60 DBUs in standard is 40% DBU reduction (and list cost reduction if the SKU/rate is the same), not an observed result. Do not switch a regulated workload before the business acceptance test passes.
+
+**Usage policy assignment — resource-level attribution**
+
+The earlier serverless usage policy portal procedure remains applicable: Workspace Settings > Compute > Serverless usage policies > Manage. Policies are account-level objects with optional workspace bindings; managers administer policies and Users can select them. Billing admins have account-wide access; other admins/managers are scoped by permissions. The feature is documented as Public Preview.
+
+| Case | Administrative action |
+|---|---|
+| Single accessible policy | It is automatically applied to newly created supported resources |
+| Multiple accessible policies | Select the correct policy explicitly; the fallback is alphabetical, which can charge the wrong BU |
+| Existing notebooks/jobs/pipelines | Manually update the resource's policy setting; a new principal grant does not retroactively apply it |
+| Job runs a notebook | The job's usage policy takes precedence for that run |
+| Policy tag changes | Affect new usage; not currently running or historical usage |
+| Deleted policy | Stored asset policy ID can remain, but no policy tags apply; migrate assets before deletion |
+
+Select the policy from Notebook Environment / compute menu, Job details, or Pipeline configuration. For an automated workload, verify run-as permissions and the resource-assigned policy and confirm actual emitted billing tags (do not assume a principal's assignment alone guarantees all usage is tagged).
+
+Use a consistent generic schema: `bu`, `team`, `cost_center`, `env`, `application`. Classic policy fixes tags; SQL warehouses define tags on creation; supported serverless assets attach usage policies. Pool-backed compute propagates workspace and pool tags to Azure VMs, not cluster custom tags; pool and cluster tags can be used for DBU attribution. Tag pools explicitly. Do not put sensitive identifiers in tag values.
+
+**Billing corrections and allocation quality checks**
+
+The preceding FinOps SQL examples must aggregate signed usage quantities across ORIGINAL, RETRACTION and RESTATEMENT records. Retractions negate the original amount; restatements provide corrected usage. Do not filter to ORIGINAL alone or discard negative records, even for daily monitoring. For chargeback, group by the chosen allocation keys and effective pricing time window, reconcile late corrections and actual invoice totals, and report unallocated spend instead of silently discarding it.
+
+Find missing required tags across all DBU usage (rolling 30 days):
+
+```sql
+SELECT workspace_id,
+       billing_origin_product,
+       sku_name,
+       SUM(usage_quantity) AS net_unallocated_dbus
+FROM system.billing.usage
+WHERE usage_date >= date_sub(current_date(), 30)
+  AND usage_unit = 'DBU'
+  AND (
+    coalesce(trim(custom_tags['bu']), '') = ''
+    OR coalesce(trim(custom_tags['cost_center']), '') = ''
+    OR coalesce(trim(custom_tags['env']), '') = ''
+  )
+GROUP BY 1, 2, 3
+HAVING SUM(usage_quantity) <> 0
+ORDER BY net_unallocated_dbus DESC;
+```
+
+Compare two chosen serverless job run IDs (replace placeholders with authorized test IDs, verify the product and SKU for the experiment):
+
+```sql
+SELECT workspace_id,
+       usage_metadata.job_id AS job_id,
+       usage_metadata.job_run_id AS run_id,
+       sku_name,
+       SUM(usage_quantity) AS net_dbus
+FROM system.billing.usage
+WHERE usage_unit = 'DBU'
+  AND usage_metadata.job_run_id IN ('<standard-run-id>', '<optimized-run-id>')
+  AND workspace_id = '<workspace-id>'
+GROUP BY 1, 2, 3, 4
+ORDER BY run_id, sku_name;
+```
+
+Apply the time-aware list price join in the FinOps section for estimated costs. Account budgets for ordinary compute notify at up to four monthly thresholds (USD list price); billing/notification delays mean they are not real-time controls. Monitor daily trends and anomalies in addition to budget alerts. Reconcile Azure charges and Databricks estimates without double counting.
+
+**Acceptance tests:** approved interactive group can execute; unauthorized group cannot; production service identity can run an approved job; Standard and optimized runs both return correct results and meet their SLA if selected; expected usage-policy tags appear for new and migrated jobs; untagged spend is reported; signed billing corrections reconcile; budget notifications reach accountable owners. All examples are illustrative and require workspace testing.
+
+Official references: [Serverless performance modes](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/performance-modes) · [Serverless compute access administration](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/manage-serverless-compute) · [Usage policies, role and assignment behavior](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) · [Tag propagation](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/usage-detail-tags) · [Billable usage system table](https://learn.microsoft.com/en-us/azure/databricks/admin/system-tables/billing) · [Cost monitoring SQL](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables).
+
 #### Account budgets and operational review
 
 In the account console, open Usage > Budgets > Create budget. Choose the workspace and cost attribution tags; configure monthly thresholds and approved recipients. Ordinary compute budgets alert rather than terminate usage. Use a separate Azure Cost Management budget for cloud resource spend; it is not a substitute for Databricks DBU attribution.
