@@ -710,6 +710,126 @@ Assign CAN USE to approved groups; remove unrestricted cluster creation where ap
 
 For serverless, workspace Settings > Compute > Serverless usage policies > Manage > Create: configure cost attribution tags and workspace availability. These are account-level resources administered through workspace settings. On the policy Permissions tab, grant User to approved groups and Manager only to delegated administrators. Select applicable policy on supported workloads. Usage policies attribute cost, not hard spending caps. Configure budgets/alerts separately and validate attribution in system.billing.usage. [Usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies).
 
+#### Classic compute policy administration — guardrails and lifecycle
+
+Compute policies constrain classic compute configuration. They do not grant data access, replace compute ACLs or control serverless SQL warehouse sizing. A user with CAN USE on a policy can create compute governed by that policy without the unrestricted creation entitlement. The ability to attach to another user's compute is a separate permission.
+
+```mermaid
+flowchart LR
+  ID["Microsoft Entra groups / SCIM"] --> WS["Workspace assignment and entitlements"]
+  WS --> CHECK{"Unrestricted cluster creation?"}
+  CHECK -->|No| ACL["Approved policy CAN USE"]
+  CHECK -->|Yes| EX["Unrestricted policy also available — monitor exceptions"]
+  subgraph P["Platform-owned policy catalog"]
+    PER["Personal: controlled single node"]
+    SH["Shared: Standard access"]
+    POW["Power user: Dedicated / ML"]
+    JOB["Jobs: scheduled automation"]
+  end
+  ACL --> PER & SH & POW & JOB
+  PER & SH & POW & JOB --> RULE["JSON guardrails: runtime, access, node type, size, DBU/h, tags"]
+  RULE --> CLASSIC["Classic compute in BU spoke"]
+  EX --> CLASSIC
+  CLASSIC --> UC["Unity Catalog RBAC / ABAC"]
+  CLASSIC --> COST["Billing and compliance review"]
+  WS --> SERVER["Serverless workloads — separate usage policies"]
+  SERVER --> COST
+  classDef azure fill:#e6f2ff,stroke:#0078d4,color:#17365d
+  classDef dbx fill:#fff0eb,stroke:#ff3621,color:#702218
+  class ID,WS,CLASSIC azure
+  class ACL,PER,SH,POW,JOB,RULE,UC,SERVER dbx
+```
+
+| Policy family | Approved persona / use | Example enterprise configuration |
+|---|---|---|
+| Personal Compute | Individual engineers with an approved need | Single node, limited node size, short idle termination, per-user count cap |
+| Shared Compute | Development teams on interactive classic compute | Standard access mode, group permissions, LTS, autoscale bounds and fixed tags |
+| Power User Compute | Approved advanced data science / ML practitioners | Dedicated access, larger approved nodes, explicit exception, DBU/h cap |
+| Job Compute | Scheduled production and non-production workloads | Approved run-as service principals, job-specific policy and tested pinned LTS |
+
+Power User Compute is not a Power BI policy. BI users use SQL warehouses with CAN USE and least-privilege UC grants. See [client connectivity runbook](databricks-client-connectivity-runbook.md).
+
+Start with the appropriate policy family for conventional workloads; review inherited rules and apply specific overrides. For non-standard configurations use a custom policy. Track family changes and overrides through change control rather than assuming inherited defaults are the approved configuration forever.
+
+**Restrict Personal Compute and unrestricted access**
+
+1. Account console > Settings > Feature enablement > Personal Compute. Choose Delegate for workspace-level governance, rather than granting the default policy to everyone.
+2. Workspace > Compute > Policies > Personal Compute > permissions. Review broad grants and retain CAN USE only for approved groups. Adjust idle shutdown, allowed nodes and limits where supported. The built-in policy's name, cluster type, mode and access mode cannot be overridden. For more substantial changes, create a separate approved policy.
+3. Workspace admin > Settings > Identity and access > Users or Groups (manage entitlements). Review Unrestricted cluster creation for all users and their inherited groups. Remove unnecessary access through the approved process; check both direct and inherited entitlements.
+4. Workspace admins have access to every policy by default and unrestricted creation access. A policy does not force a privileged admin or unrestricted user to select it. Keep admin assignments narrow and audit exceptions, including compute created by automation identities.
+
+**Policy JSON rule reference**
+
+| Rule | Effect | Example |
+|---|---|---|
+| fixed | Enforce one value, optionally hide it | `{"type":"fixed","value":30,"hidden":true}` |
+| forbidden | Prevent an optional attribute from being supplied | `{"type":"forbidden"}` |
+| allowlist | Restrict to a known set | `{"type":"allowlist","values":["A","B"],"defaultValue":"A"}` |
+| blocklist | Reject specified values, permit other valid values | `{"type":"blocklist","values":["A"]}` |
+| range | Bound numeric input | `{"type":"range","minValue":1,"maxValue":4,"defaultValue":2}` |
+| regex | Match an approved string pattern | `{"type":"regex","pattern":"^[a-z0-9-]+$"}` |
+| unlimited | Leave attribute unconstrained, optionally set default | `{"type":"unlimited","isOptional":true,"defaultValue":"example"}` |
+
+A default is not an enforcement rule. For API-created compute, explicitly enable `apply_policy_default_values: true` where supported when relying on policy defaults, or supply compliant values. A fixed value is enforced; no general rule locks every undocumented attribute.
+
+**Worked custom policy: shared development compute in Azure**
+
+Use the following as a custom policy definition (not a blind merge into a family with conflicting worker-count rules). Azure VM IDs and limits are illustrative; query the workspace's supported node types, check regional quota, validate the maximum DBU rate, and confirm runtime compatibility before publishing. Choose explicitly approved supported LTS versions in production instead of a moving latest-runtime alias.
+
+```json
+{
+  "cluster_type": {"type":"fixed","value":"all-purpose"},
+  "data_security_mode": {"type":"fixed","value":"USER_ISOLATION"},
+  "spark_version": {"type":"fixed","value":"auto:latest-lts"},
+  "node_type_id": {"type":"allowlist","values":["Standard_D4ds_v5","Standard_D8ds_v5"],"defaultValue":"Standard_D4ds_v5"},
+  "driver_node_type_id": {"type":"fixed","value":"Standard_D4ds_v5"},
+  "autoscale.min_workers": {"type":"fixed","value":1},
+  "autoscale.max_workers": {"type":"range","minValue":1,"maxValue":4,"defaultValue":2},
+  "num_workers": {"type":"forbidden"},
+  "instance_pool_id": {"type":"forbidden"},
+  "autotermination_minutes": {"type":"fixed","value":30,"hidden":true},
+  "custom_tags.team": {"type":"fixed","value":"data-engineering"},
+  "custom_tags.env": {"type":"fixed","value":"dev"},
+  "dbus_per_hour": {"type":"range","maxValue":10}
+}
+```
+
+The example demonstrates Standard access (`USER_ISOLATION`), one driver, autoscaling workers, blocked pool use, automatic idle termination, mandatory tags and an hourly DBU ceiling. This is not a comprehensive production security baseline: review init scripts, Spark configuration, log destinations, libraries, network controls, data access and any remaining configurable attributes. The 10 DBU/h cap is a design example, not a guarantee that all node/worker combinations fit.
+
+| Virtual attribute | Purpose |
+|---|---|
+| `cluster_type` | Scope to `all-purpose`, `job` or `dlt` (classic Lakeflow pipeline compute) |
+| `dbus_per_hour` | Maximum hourly DBU consumption permitted for the compute configuration, including the driver; use range with maxValue only |
+
+The DBU cap is not a CAD/USD spending cap. Azure VM and other costs are separate; long-running resources and multiple concurrently running resources can still produce high total spend. Combine with resource count limits, auto-termination, tags, billing monitoring and account budgets.
+
+**Create and grant the policy — hands-on**
+
+- Compute > Policies > Create policy. Name and describe it; choose family with overrides or Custom for the definition above. Review Definitions.
+- Advanced options > Max compute resources per user: set an approved limit (for example 2). This is per user and policy, not a workspace spend or concurrency quota. Reducing the limit does not terminate already-running resources.
+- Libraries > Add library: select tested pinned packages or approved UC volume artifacts, with compatible access mode and package/network permissions. Policy-managed libraries prevent users from managing compute-scoped libraries on affected compute; job task libraries can be disabled when policy libraries are configured. Test dependency impact before rollout.
+- Create > policy overview > permissions. Grant CAN USE to the approved development group or job service principal. Do not grant general unrestricted creation. Deploy a separate job policy and configure job run-as independently.
+- From a non-admin test account, Compute > Create compute > select the policy. Confirm the locked/hidden fields, permitted worker and node settings, and successful runtime startup.
+
+**Update existing compute safely**
+
+Changing policy JSON does not automatically rewrite existing compute by default. Inspect the policy's All-purpose and Jobs lists, review Compliance and preview Enforce. For running interactive resources, choose Enforce on next restart or schedule Restart and enforce after workload-owner approval. For jobs, enforcement updates saved compute settings; validate future runs. Automatic enforcement is documented as Beta and must be enabled in Previews before relying on it. Never assume a policy change immediately stops non-compliant resources.
+
+| Validation | Expected |
+|---|---|
+| User outside authorized group | Cannot choose the policy |
+| Non-admin with approved policy | Can create compliant compute without unrestricted entitlement |
+| Unapproved VM type or workers > 4 | Configuration rejected |
+| Dedicated/no-isolation access attempt | Rejected by fixed Standard rule |
+| Hourly DBU limit exceeded | Rejected configuration |
+| Third resource when limit is two | Creation blocked; existing resources not proactively terminated |
+| UC access | Allowed object succeeds, unauthorized object denied independently of compute policy |
+| Policy version changes | Compliance inspected, approved enforcement tested, rollback plan recorded |
+| Job libraries and runtime | Test successful execution, dependency resolution and run-as before promoting |
+| Cost management | Tags appear in billing records; review usage, idle resources and unrestricted exceptions |
+
+Official sources: [Policy families](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-families) · [Personal Compute administration](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/personal-compute) · [Policy definition and virtual attributes](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition) · [Create/manage policy, libraries, compliance](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies).
+
 #### Serverless usage policy — actual Databricks UI
 
 ![Create serverless usage policy](https://learn.microsoft.com/en-us/azure/databricks/_static/images/serverless-compute/usage-policy-ui.png)
