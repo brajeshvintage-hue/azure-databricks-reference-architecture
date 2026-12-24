@@ -726,6 +726,10 @@ In the account console, open Usage > Budgets > Create budget. Choose the workspa
 
 [Source: Databricks Unity Gateway budgets article](https://www.databricks.com/blog/introducing-ai-spend-controls-unity-ai-gateway). These are actual account budget monitoring screens for the specialized Unity Gateway use case, not general compute budget creation. For ordinary compute use Resource types: All and approved monthly notifications; do not assume that the special Unity Gateway blocking behavior applies. [Current Azure Databricks budget procedure](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
 
+### Lab 6A — Client connectivity and integration support
+
+[Open the Databricks client connectivity runbook](databricks-client-connectivity-runbook.md) for architecture diagrams, Power BI, Tableau, JDBC/ODBC, Python, dbt, SQL REST, ADF job invocation and external data connectivity. The request-to-closure procedure includes private network paths, SCIM/UC permissions, hostname and HTTP path handoff, CloudFetch, service identities and troubleshooting. Official Power BI connection screenshots are included.
+
 ### Lab 7 — Automation and operational acceptance
 
 [Monitoring configuration and official portal walkthroughs](07-operations.md#monitoring-implementation-official-portal-walkthroughs): Azure diagnostics, Log Analytics, networking, ADF, jobs, classic/serverless compute, SQL warehouses, audit and alert setup.
