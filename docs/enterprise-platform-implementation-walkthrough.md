@@ -830,6 +830,114 @@ Changing policy JSON does not automatically rewrite existing compute by default.
 
 Official sources: [Policy families](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-families) · [Personal Compute administration](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/personal-compute) · [Policy definition and virtual attributes](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition) · [Create/manage policy, libraries, compliance](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies).
 
+#### Financial services compute policy scenarios
+
+These are illustrative bank and insurance platform use cases, not evidence of any named institution's actual implementation or regulatory compliance. Size, DBU rates and VM availability must be validated in each Azure region and workload. Each policy is a separate approved configuration; the following fragments complement base definitions rather than constituting complete deployable security policies.
+
+| Request / business use | Compute and access | Guardrails | Why it matters |
+|---|---|---|---|
+| Retail banking data engineering — develop transaction ingestion and reconciliation | Shared classic Standard, DEV/QA developers | LTS allowlist, fixed Standard access, approved Azure node types, 1–4 workers, idle 30 min, max 2 resources per user, mandatory BU/env tags, DBU/h limit | Prevent expensive unrestricted development; support collaboration without sharing user credentials |
+| Finance analyst — investigate a general-ledger variance in a notebook | Personal Compute, approved analyst only, non-prod | Single-node family, low approved VM limit, idle 15 min, max 1 resource/user, no unrestricted create | Limit idle costs and scope individual compute; read only governed/sample data; routine BI uses a warehouse instead |
+| Credit-risk / actuarial modelling — Monte Carlo or model training | Power User, Dedicated for approved risk scientists | ML LTS, approved memory/GPU nodes where required, bounded workers, per-user cap, approved libraries, higher DBU/h ceiling with approval | Specialized compute without opening unrestricted creation; group Dedicated means group data permissions, not per-user isolation |
+| Daily transaction reconciliation and month-end close | Classic Job Compute, CI-owned run-as service principal | Job-only, pinned tested LTS, on-demand nodes, fixed driver, bounded autoscaling, fixed chargeback tags, reviewed libraries | Predictable deadlines; no interactive production cluster; manage job concurrency, timeout and retry separately |
+| Financial transaction CDC / fraud data preparation | Classic Lakeflow pipeline compute where required | Pipeline-compatible policy, worker bounds and tags; approved node types, applicable DBU cap; fixed production identity in pipeline settings | Avoid uncontrolled pipeline capacity while respecting supported pipeline settings; serverless pipelines use separate governance |
+| Regulatory reporting and Power BI consumption | Serverless SQL warehouse, Pro only if classic network requirement | Warehouse CAN USE, size/scale, auto-stop, query monitoring; UC grants and masks; BI SSO or approved refresh identity | BI consumers need no classic cluster creation; source-level and report-level security are independent |
+
+```mermaid
+flowchart LR
+  subgraph TEAMS["Financial institution — approved Entra groups / workload principals"]
+    DEV["Data engineering"]
+    FIN["Finance analysts"]
+    RISK["Credit risk / actuarial"]
+    SP["Production automation"]
+    BI["Reporting consumers"]
+  end
+  DEV --> SH["Shared Standard"]
+  FIN --> PER["Personal exception"]
+  RISK --> POW["Power User Dedicated"]
+  SP --> JOB["Job / pipeline"]
+  BI --> WH["SQL warehouse"]
+  SH & PER & POW & JOB --> RULES["Classic policy rules + CAN USE"]
+  RULES --> C["Classic compute"]
+  WH --> W["Warehouse sizing / usage controls"]
+  C & W --> UC["UC catalog binding, RBAC, ABAC"]
+  UC --> DATA["Approved financial data / consumption views"]
+  C & W --> MON["Cost / audit / query and job monitoring"]
+  classDef azure fill:#e6f2ff,stroke:#0078d4,color:#17365d
+  classDef dbx fill:#fff0eb,stroke:#ff3621,color:#702218
+  class DEV,FIN,RISK,SP,BI,DATA azure
+  class SH,PER,POW,JOB,WH,RULES,C,W,UC,MON dbx
+```
+
+**Scenario A — Development onboarding**
+
+Use the custom shared example above. Grant policy CAN USE only to the approved non-production developer group, remove unrestricted entitlement and broad Personal Compute grant as appropriate. Allow raw or masked development data only through UC grants; production permission is a separate approval. Test that disallowed VM, five workers or wrong access mode cannot create compute, and that two different users get their own authorized data on Standard.
+
+**Scenario B — Limited finance notebook exploration**
+
+Override the Personal family within its supported fields. For example fix idle timeout to 15 minutes and allow only a small approved VM; set Max compute resources per user to one in the policy UI. Do not override the built-in policy's cluster or access mode. If no notebook work is required, omit this grant and use SQL warehouse CAN USE instead.
+
+```json
+{
+  "autotermination_minutes": {"type":"fixed","value":15,"hidden":true},
+  "node_type_id": {"type":"allowlist","values":["Standard_D4ds_v5"],"defaultValue":"Standard_D4ds_v5"}
+}
+```
+
+**Scenario C — Credit risk and actuarial power users**
+
+Use the Power User family for classic ML, confirm Dedicated assignment and the approved ML runtime. This is a separate higher-capacity exception policy. Require business approval, a cost estimate, a per-user resource limit and a lifespan/review date. Pin required approved libraries using the policy Libraries tab; confirm library source access and compatibility. Do not use a general-purpose shared cluster to bypass Dedicated requirements.
+
+Illustrative overrides for a CPU-memory modelling workload (GPU configurations require their own allowlist and cost evaluation):
+
+```json
+{
+  "spark_version": {"type":"fixed","value":"auto:latest-lts-ml"},
+  "node_type_id": {"type":"allowlist","values":["Standard_E8ds_v5","Standard_E16ds_v5"],"defaultValue":"Standard_E8ds_v5"},
+  "dbus_per_hour": {"type":"range","maxValue":40},
+  "custom_tags.team": {"type":"fixed","value":"risk-modelling"}
+}
+```
+
+Use a reviewed explicit runtime for validated production models. Check the family worker bounds and driver type; do not simply widen all limits. On Dedicated group compute, review the group's actual UC permissions.
+
+**Scenario D — Production month-end reconciliation**
+
+A scheduled job loads ledger data, reconciles payments, writes controlled finance outputs and publishes reports. Production job creation and deployment are CI-controlled; run-as is a dedicated service principal with appropriate UC source/target grants. Job compute normally terminates after the run. On-demand Azure instances reduce exposure to spot evictions; no promise of finishing by a deadline without workload testing.
+
+```json
+{
+  "cluster_type": {"type":"fixed","value":"job"},
+  "azure_attributes.availability": {"type":"fixed","value":"ON_DEMAND_AZURE"},
+  "custom_tags.env": {"type":"fixed","value":"prd"},
+  "custom_tags.workload": {"type":"fixed","value":"ledger-reconciliation"},
+  "dbus_per_hour": {"type":"range","maxValue":60}
+}
+```
+
+Merge only compatible rules into the selected Job family. Also pin tested LTS, approved worker and driver types/worker range; test maximum DBU fits. Job timeouts, retries, maximum concurrent runs, monitoring, scheduling and run-as are separate workload settings. Cost caps do not ensure deadline completion: right-size using previous approved test runs. For month end, create a separately approved time-limited capacity exception with reviewed limits rather than removing controls.
+
+**Scenario E — Lab sandbox and attribute rule selection**
+
+Use lower-consequence examples to teach remaining rule types:
+
+```json
+{
+  "node_type_id": {"type":"blocklist","values":["Standard_NC6s_v3"]},
+  "custom_tags.cost_center": {"type":"regex","pattern":"^FIN-[0-9]{4}$"},
+  "custom_tags.purpose": {"type":"unlimited","isOptional":true,"defaultValue":"exploration"},
+  "instance_pool_id": {"type":"forbidden"}
+}
+```
+
+This is an alternative sandbox fragment, not merged with the shared node allowlist. A blocklist excludes only named types and is weaker than an allowlist; do not use it as the only VM restriction for production or as a blanket GPU ban. The regex checks tag format, not whether the cost center is valid or authorized. Production cost-center tags should be assigned by the platform. Unlimited is a convenience default, not a control. The existing shared example illustrates fixed, range and allowlist; together all seven rule types are demonstrated. Configure applicable DBU bounds and resource counts elsewhere in the sandbox policy.
+
+**Scenario F — Change incident and compliance**
+
+A finance team discovers an idle development cluster and multiple costly interactive resources, or an administrator changes a job policy before month end. Review policy ACLs, unrestricted entitlements, inherited grants, billing tags, running resources, and the Compliance column. Notify workload owners, test changed policy in non-prod and schedule enforcement to avoid interrupting close-critical workloads. If urgent capacity is approved, audit who approved the exception and when it expires. Removing policy access alone does not terminate existing compute. Monitor changes using audit and billing data; validate cost after the change.
+
+**Regulated-data boundary:** Compute policies are configuration guardrails only. Financial institutions also require approved data classification, UC least privilege, workspace bindings, ABAC/row filters/masks as applicable, network segmentation, encryption, audit, identity lifecycle, resilience and applicable compliance controls. Review the [compliance security profile](https://learn.microsoft.com/en-us/azure/databricks/security/privacy/security-profile) with security/compliance owners for regulated workloads. Policies alone do not establish PCI or other regulatory compliance.
+
 #### Serverless usage policy — actual Databricks UI
 
 ![Create serverless usage policy](https://learn.microsoft.com/en-us/azure/databricks/_static/images/serverless-compute/usage-policy-ui.png)
