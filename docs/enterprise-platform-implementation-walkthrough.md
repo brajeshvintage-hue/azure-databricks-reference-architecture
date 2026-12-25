@@ -751,6 +751,186 @@ Use Microsoft Entra ID with SCIM as the reference provisioning mechanism; confir
 
 Inspect Settings > Advanced > Access control and Settings > Identity and access > Groups. In an existing migrated workspace, check the users-clone group before making changes: it may preserve legacy entitlements. Never delete it blindly. Terraform/API workspace assignments must explicitly specify required entitlements; do not update locked built-in group entitlements. Preserve migrated groups when coordinating SCIM.
 
+#### Entitlement governance and delegated administration
+
+**Lab 4I — Assign explicit entitlements and validate effective access**
+
+Entitlements are per-workspace capabilities. They are separate from account membership, workspace assignment, Azure RBAC, object permission levels and data privileges. Use approved account groups synchronized from Entra through the account SCIM connector, and select only the capabilities required by the group in each workspace.
+
+```mermaid
+flowchart TD
+ E[Entra security groups] -->|SCIM| A[Databricks account groups]
+ A -->|DEV, QA or PROD assignment| W[Workspace membership]
+ W --> X[Explicit workspace entitlements]
+ X --> P[Compute policy and warehouse permissions]
+ X --> O[Notebooks, jobs and dashboard ACLs]
+ P --> U[Unity Catalog grants and ABAC]
+ O --> U
+ Q[Azure resource and storage RBAC] -. Independent control .-> U
+```
+
+| Entitlement | API value | Purpose / control |
+|---|---|---|
+| Workspace access | `workspace-access` | Authoring workspace features; object ACLs and compute permissions still apply. |
+| Databricks SQL access | `databricks-sql-access` | SQL authoring experience; requires approved warehouse ACL and data permissions for queries. |
+| Consumer access | `workspace-consume` | Consumption experience for permitted shared artifacts. Grant this alone for consumer-only users; validate shared data credentials and supported consumption operations. |
+| Allow unrestricted cluster creation | `allow-cluster-create` | Bypasses the requirement to use a constrained compute policy. Avoid for ordinary users. |
+| Allow pool creation | `allow-instance-pool-create` | Provision pools, a cost-sensitive platform function. Pool attachment/use is a separate ACL. |
+
+Workspace admins have inherent authoring, unrestricted cluster and pool creation privileges. The system admin group's entitlements are locked; an admin can manage entitlements. Compute policies do not by themselves constrain a privileged administrator.
+
+The following example supplements the [enterprise team access model](development-team-onboarding.md#21-enterprise-team-and-persona-access-model). All names are illustrative; assign in the approved environment only.
+
+| Persona | Workspace | SQL | Consumer-only | Unrestricted cluster | Pool creation | Additional controls |
+|---|---|---|---|---|---|---|
+| DEV/QA engineer | Yes | If required | No | No | No | Approved standard compute policy CAN USE, project ACLs, nonprod UC grants |
+| BU analyst | No unless authoring notebooks required | Yes | No | No | No | Approved SQL warehouse CAN USE; approved UC consumption views |
+| BU report consumer | No | No | Yes | No | No | Shared dashboard or app permissions; validate viewer and shared credential design |
+| Production observer / L1 support | Only if needed | Only if needed | If shared reporting sufficient | No | No | Sanitized status and monitoring, no direct PROD data |
+| L2 operations | If needed | If needed | No | No | No | Job CAN VIEW; CAN MANAGE RUN only on approved recovery workloads |
+| Governance / data steward | If needed | If needed | No | No | No | Governed-tag and catalog privileges per responsibility, no routine data reads |
+| FinOps / security audit | If needed | If reporting requires SQL | If shared reporting sufficient | No | No | Scoped cost and audit reports; account billing role only if approved |
+| Workspace administrator | Inherent | Admin capability | Not consumer-only | Inherent | Inherent | Environment-specific privileged access, review and auditing |
+| Deployment / run-as SP | As workload requires | If workload requires SQL | No | No | No | Scoped automation and data grants; separate identities for deployment/runtime |
+
+Portal steps:
+
+1. Ensure the intended Entra group is synchronized into the account. Account console > Workspaces > selected workspace > Permissions > Add permissions: choose the account group and set approved entitlements explicitly. Do not grant Admin access to ordinary groups.
+2. Workspace Settings > Identity and access > Groups > Manage > selected group: inspect the entitlement toggles. Repeat for a sample user to detect inherited access. A selected but disabled toggle indicates inheritance; change the source group/entitlement or membership after checking other members and grants.
+3. Grant only the required compute policy, instance-pool ACL, SQL warehouse or job permissions, and separately grant Unity Catalog privileges. A SQL access entitlement does not imply access to a warehouse or table.
+4. Use the official assignment screen and verification screenshots in the preceding section. Test an ordinary engineer, analyst, consumer and support principal separately. Check denied access and inherited grants rather than testing only with an administrator.
+
+**Infrastructure as code:** Azure Databricks recommends IAM v2 workspace assignment resources that explicitly include entitlements at assignment. Example for an existing account-synchronized DEV group, using a compatible, pinned provider and the configured account provider:
+
+```hcl
+resource "databricks_account_iam_workspace_assignment_v2" "dev_engineers" {
+  provider     = databricks.account
+  workspace_id = var.dev_workspace_id
+  principal_id = var.dev_engineer_group_id
+  entitlements = ["WORKSPACE_ACCESS"]
+}
+```
+
+The workspace-scoped alternative is `databricks_workspace_iam_workspace_assignment_v2`. Validate the supported entitlement enums and provider version, import existing assignments before management, and review the plan. Do not manage the same assignment or entitlement in two Terraform resources; deleting an assignment resource can remove direct workspace access. Do not use legacy examples that attach entitlements to the locked `users` group. For compatibility, assignments made without entitlements through some legacy API/Terraform paths can still receive old built-in defaults: test that consumer-only access remains consumer-only.
+
+Official sources: [Manage entitlements and API values](https://learn.microsoft.com/en-us/azure/databricks/security/auth/entitlements), [consumer access](https://learn.microsoft.com/en-us/azure/databricks/ai-bi/consumers/), [account IAM v2 Terraform](https://registry.terraform.io/providers/databricks/databricks/latest/docs/resources/account_iam_workspace_assignment_v2), [workspace IAM v2 Terraform](https://registry.terraform.io/providers/databricks/databricks/latest/docs/resources/workspace_iam_workspace_assignment_v2).
+
+**Lab 4J — Audit the 2026 entitlement migration and retire the clone safely**
+
+| Date | Commercial Azure Databricks rollout |
+|---|---|
+| June 15, 2026 | Workspace opt-in available |
+| July 27, 2026 | Default migration for undecided workspaces |
+| September 14, 2026 | Explicit entitlement behavior enforced; opt-out removed |
+
+As of December 24, 2026, this is a completed commercial rollout, not a future migration deadline. Azure Government workspaces are excluded from this change. In migrated workspaces, the `users` group has no entitlements; the `admins` group retains locked admin entitlements. A local group with default name `users-clone-<TIMESTAMP>` preserves old access. It contains the directly assigned users, SPs and account groups; nested members may be covered through those account groups without appearing individually in the clone.
+
+```mermaid
+flowchart LR
+ A[Old users group defaults] -->|Automatic migration| B[Workspace-local clone]
+ B --> C[Inventory direct members and inherited entitlements]
+ C --> D[Approved account groups with explicit entitlements]
+ D --> E[Positive and negative access tests]
+ E -->|Approved staged removal| F[Retire redundant clone]
+ E -->|Failed test| B
+```
+
+| Step | Operator activity | Acceptance criteria |
+|---|---|---|
+| 1 | Settings > Advanced > Access control | Confirm current entitlement mode using the official screenshot above. |
+| 2 | Settings > Identity and access > Groups | Inventory clone name, ID, entitlements and direct members; check renamed groups, nested membership, object ACLs and any automation dependencies. |
+| 3 | Compare group assignment and actual effective access | Identify engineers, BI users, consumers, support and outdated access, with roles approved by the relevant owners. |
+| 4 | Apply explicit account-group entitlements | Ensure every legitimate principal has the intended access independently of clone; avoid copying historical excessive rights. |
+| 5 | Test a controlled pilot | Engineer can use approved compute; consumer cannot author; BI can query only approved data; old unauthorized grants are denied. Validate service principal jobs. |
+| 6 | Remove redundant clone memberships/entitlements in batches | Re-test effective permissions, including other group paths; retain rollback membership and entitlements inventory. |
+| 7 | Retire clone only after review | Confirm no needed ACLs, permissions or provisioning dependencies, secure sign-off and check drift after SCIM and IaC cycles. |
+
+Coordinate with IAM: if workspace-level provisioning or another sync removes unrecognized local groups, preserve the clone until its dependencies are removed. Do not blindly remove the clone or delete the built-in system groups. See [official migration and clone behavior](https://learn.microsoft.com/en-us/azure/databricks/security/auth/system-group-entitlements-migration).
+
+**Lab 4K — Service principal Manager versus User: production separation of duties**
+
+```mermaid
+flowchart TD
+ AA[Account admin] -->|Grant Manager role| PM[Privileged platform identity admin]
+ AA -->|Grant User role on specific SP| DP[Production deployment SP]
+ PM -->|Manage role assignments| R[Production runtime SP]
+ DP -->|Set approved Run as| J[Production job]
+ J -->|Runs as runtime SP| R
+ R -->|Minimum UC privileges| X[Approved production datasets]
+ S[Support operator] -->|Approved job ACL only| J
+```
+
+| Role | Scope and responsibility |
+|---|---|
+| Service Principal Manager | Account-level role on a particular SP; administer its role grants. Creator normally receives it automatically; account admins have it across the account. |
+| Service Principal User | Separate role on the SP enabling approved job run-as usage. Does not inherently grant broad Azure roles or Databricks workspace admin rights. |
+
+Manager does not automatically inherit User. However, a Manager can manage the SP's roles, including granting themselves User: do not treat the two roles as an immutable separation of duties. Limit managers, require independent review of privileged grant changes, audit the role assignments, and use protected production deployment environments.
+
+Implementation:
+
+1. Account console > User management > Service principals. Register or locate separate development/production deployment and runtime principals. The SCIM connector does not synchronize Entra SPs; onboard those through the approved independent process.
+2. Choose the production runtime SP > Permissions > Grant access. Assign Manager to the narrowly authorized platform identity role and User to the production deployment principal that must set job Run as. Do not grant User to system `users`, all engineers, or general support teams.
+3. Assign the runtime SP to the intended workspace, grant explicitly required entitlements, approved compute and job permissions, plus narrow UC runtime rights. Assign the deployment SP only the job deployment permissions, entitlements and other privileges it requires. Do not share personal credentials.
+4. In Jobs & Pipelines > selected job > settings > Run as, choose the approved runtime SP as an authorized deployer. Start the approved test run in nonproduction with an equivalent pattern; validate the recorded job run identity and data privileges.
+5. Verify a manager without a separate User grant cannot simply select the SP as Run as; demonstrate the approved deployer can; verify an unrelated engineer cannot select it. A support operator approved to trigger an existing job can cause its configured Run as identity to operate, so restrict CAN MANAGE RUN to approved jobs and protect job parameters.
+
+Sources: [Service principal roles and portal steps](https://learn.microsoft.com/en-us/azure/databricks/security/auth/access-control/service-principal-acl), [service principal management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/service-principals).
+
+**Lab 4L — Restrict workspace admins and reduce standing privilege**
+
+`RestrictWorkspaceAdmins` is administered by account admins. Current Azure documentation exposes three independent workspace fields: `status` (ownership/run-as restriction), `disable_gov_tag_creation` and `disable_domain_creation`. Account-wide configuration is also documented; it supersedes workspace values as a whole when any restriction is enabled. Check availability for the account and avoid competing account/workspace-level automation.
+
+| Action | Expected restriction under RESTRICT_TOKENS_AND_JOB_RUN_AS |
+|---|---|
+| Reassign job, query or legacy alert ownership | Workspace admin can assign ownership to themselves, not arbitrary principals through this permission. |
+| Change job Run as | Workspace admin can choose themselves or an SP on which they hold User. |
+| Credential issuance | Restrict and test SP on-behalf-of token operations under current account rules and token policy; do not rely on this setting alone to prevent privilege escalation. |
+| Create governed tags | Independently restrict with `disable_gov_tag_creation` when governance owns classification, subject to explicitly delegated CREATE permission. |
+| Create domains | Independently restrict with `disable_domain_creation` when supported and approved. |
+
+Workspace-level sandbox example: account admin who is a member of the target workspace, using a correctly authenticated workspace CLI profile:
+
+```bash
+databricks settings restrict-workspace-admins get --profile dev-admin
+```
+
+Inspect the current effective values and ETag. With approval, update only the status using the returned ETag:
+
+```bash
+databricks settings restrict-workspace-admins update --profile dev-admin --json '{
+  "setting": {
+    "setting_name": "default",
+    "restrict_workspace_admins": {
+      "status": "RESTRICT_TOKENS_AND_JOB_RUN_AS"
+    },
+    "etag": "<etag-from-get>"
+  },
+  "allow_missing": true,
+  "field_mask": "restrict_workspace_admins.status"
+}'
+```
+
+Re-read to validate. Account-wide equivalent begins with `databricks account settings-v2 get-public-account-setting restrict_workspace_admins`; a patch replaces all three fields, so preserve their existing intended values and review all workspace impacts. Disable conflicting workspace-level Terraform management without destroying intended settings before enforcing the account override.
+
+Optional privileged-access pilot: Databricks assumable RBAC roles (where enabled) allow an empty account group to act as a workspace admin role. Grant the approved support eligibility group Assume on the empty role, assign that role to the workspace/admins group, test role switching and remove redundant standing admin assignments only after successful validation. Do not make the support team direct members of the admin role group. Role assumption replaces active permissions for the role session; it does not by itself provide approval or automatic time-bound elevation. Maintain the independent enterprise approval, auditing and emergency recovery process. See [official role administration tutorial](https://learn.microsoft.com/en-us/azure/databricks/security/auth/rbac/use-role-for-admin-tasks).
+
+Official source: [Restrict workspace admins](https://learn.microsoft.com/en-us/azure/databricks/admin/workspace-settings/restrict-workspace-admins).
+
+**Evidence pack for module 3.4**
+
+| Test | Expected result |
+|---|---|
+| New ordinary developer | Use permitted cluster policy, cannot create unrestricted cluster or pool |
+| Analyst / report consumer | Analyst can use approved SQL warehouse; consumer-only user cannot author notebooks or queries |
+| Migrated clone pilot | Required access preserved after removing obsolete entitlement source; over-entitled access eliminated |
+| Production deployer | Set approved Run as and deploy approved job, not unrelated runtime identities |
+| Workspace admin restrictions | Rejected ownership/run-as changes beyond allowed scope; governance/domain controls tested where applicable |
+| Privilege review | No broad Service Principal User assignments, no unnecessary standing admin, documented exceptions |
+| Audit | Capture group and principal IDs securely, before/after permissions, actor and timestamps, denied requests and rollback results; use approved audit reporting |
+
+These are proposed and testable reference procedures, not live environment results. The official entitlement screenshots are included immediately above; exact SP-role and admin-restriction portal screenshots have not been verified in the retrieved pages.
+
 #### SCIM reconciliation evidence
 
 ![Entra provisioning log download options](https://learn.microsoft.com/en-us/entra/identity/monitoring-health/media/howto-download-logs/provisioning-logs-download-options.png)
