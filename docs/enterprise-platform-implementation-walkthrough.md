@@ -364,6 +364,71 @@ Account console > Workspaces: inspect workspace region, identity federation and 
 
 ### Lab 4 — Entra identity management, SCIM and team onboarding
 
+#### Account identity federation and team access design
+
+Identity federation is the account-to-workspace assignment model, not a second sign-in method or a directory synchronization protocol. New Azure Databricks workspaces have federation enabled and it cannot be turned off. For an older workspace, verify federation before planning migration.
+
+```mermaid
+flowchart TD
+  E[Microsoft Entra ID] -->|Account SCIM: users and groups| A[Databricks account identity store]
+  E -->|Enterprise SSO| U[Human users]
+  C[CI/CD and scheduled workloads] -->|OAuth M2M or workload identity federation| S[Service principals]
+  S --> A
+  U --> A
+  A -->|Account group membership| G[Account groups]
+  G -->|USER assignment and explicit entitlements| D[DEV workspace]
+  G -->|Approved USER assignment and entitlements| Q[QA workspace]
+  G -->|Separately approved assignment| P[PROD workspace]
+  A -->|Scoped admin assignment| M[Platform administrators]
+  G -->|Unity Catalog grants| UC[Catalogs, schemas, tables and volumes]
+  D -->|Object ACLs and compute permissions| D1[DEV jobs and compute]
+  P -->|Authorized run-as principals| P1[Production jobs and compute]
+  UC -->|Workspace bindings and data privileges| D
+  UC -->|Workspace bindings and data privileges| Q
+  UC -->|Workspace bindings and data privileges| P
+```
+
+| Identity type | Platform engineering use | Provisioning and authentication |
+|---|---|---|
+| User | Individually attributable interactive work | Entra identity; account SCIM provisioning and enterprise sign-in |
+| Account group | Durable access assignment for teams, compute and data | Entra security group synchronized at account level; manage membership at the source |
+| Service principal | Non-interactive jobs, pipelines, deployment and integrations | Register and assign approved automation identity; use OAuth M2M or supported workload identity federation, prefer short-lived credentials |
+| Workspace-local group | Legacy workspace-only authorization | Inventory and migrate to account groups; not eligible for Unity Catalog grants |
+
+**Capacity planning:** Microsoft documents a baseline account limit of 10,000 total users and service principals combined and 5,000 groups. Accounts created on or after November 17, 2025 have higher account limits of 50,000 combined identities and 10,000 groups. Each workspace has its own documented limit of 10,000 combined users and service principals and 5,000 groups. Confirm the account-specific limits before large-scale provisioning. Account-level identity management requires an eligible plan.
+
+| Authorization checkpoint | What it controls | What it does not grant automatically |
+|---|---|---|
+| Entra group membership / SCIM | Account identity and membership provisioning | Workspace access, compute permissions or data access |
+| Workspace assignment (USER / ADMIN) | Membership in the designated workspace; ADMIN is privileged | For ordinary users, all entitlements, data grants or compute access |
+| Explicit workspace entitlements | Approved workspace, SQL or consumer access and unrestricted compute creation where authorized | Permission to every job, warehouse or data object |
+| Object ACL | Access to a specific job, policy, warehouse, notebook or compute resource | Unity Catalog privileges |
+| Unity Catalog RBAC / ABAC and bindings | Data privileges and additional access restrictions | Azure portal resource management or direct storage authorization |
+| Azure RBAC | Azure management-plane or data-plane resource permissions according to role | Databricks account or workspace permissions |
+
+**Lab exercise — onboard a development team from scratch**
+
+1. In Entra, create or identify the approved enterprise development group (illustrative name: `grp-data-developers`). Assign it to the existing account SCIM enterprise application; verify direct members and successful provisioning. SCIM does not synchronize nested groups or service principals. This reference design uses account-level Entra SCIM; AIM is a separate option, not a requirement to enable a second provisioning route.
+2. In Databricks Account console > User management > Groups, locate the synchronized group and confirm its membership and source. Do not make manual membership changes to an externally managed group.
+3. Account console > Workspaces > selected DEV or QA workspace > Permissions > Add permissions: assign the account group as USER. Repeat only for approved workspaces; assign explicit entitlements through the applicable workspace assignment or admin settings UI.
+4. Apply scoped project ACLs, approved compute policy CAN USE, and Unity Catalog DEV/QA grants. Do not grant unrestricted compute creation merely to run an approved job or attach to approved compute.
+5. Keep production deployment separate: use an approved production service principal with only deployment/run-as access required, and independently approved job data permissions. Development team human access in PROD is limited to approved operational visibility without production data grants or direct storage data access. See the [team onboarding guide](development-team-onboarding.md) for development, platform administration, governance, business and support roles.
+6. Test with a non-admin identity: verify DEV access, only permitted compute and data operations, and denial of unauthorized production data and administrator operations. Capture evidence without personal IDs or tokens.
+
+**Lab exercise — mover and leaver verification**
+
+| Event | Operator action | Evidence and acceptance test |
+|---|---|---|
+| Joiner | Approved Entra group membership and SCIM sync | Provisioning logs, group membership, target workspace assignment and positive/negative access tests |
+| Mover | Remove obsolete group membership; add approved destination role | Reconcile effective inherited grants, direct grants and workspace access; check old data access is denied |
+| Leaver | Remove assignments or disable identity through approved identity process; review active access and tokens | Verify SCIM change, revoke credentials/sessions as appropriate, test removed access, transfer ownership and ensure automation does not depend on a human principal |
+
+**Legacy migration:** Inventory workspace-local groups, object ACLs, entitlements, ownership and group memberships. Map each legacy group to its approved account group, migrate grants using supported tooling, test as a regular user, then retire redundant legacy groups after sign-off. Do not try to migrate or delete built-in workspace system groups `users` and `admins` as ordinary team groups. Avoid broad grants to built-in groups; review inherited access before removing any legacy group or entitlement.
+
+**Interview explanation:** “We keep Entra as the source of truth and synchronize approved groups into the Databricks account using SCIM. Identity federation lets me assign those same account groups to the required workspaces. After that I configure explicit entitlements, compute policies, object permissions and Unity Catalog privileges independently. We use service principals for unattended jobs and deployments. When someone moves teams or leaves, I validate the identity synchronization and verify effective access is removed, rather than maintaining separate users in every workspace.”
+
+Official references: [Identity management and limits](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/), [identity best practices](https://learn.microsoft.com/en-us/azure/databricks/administration-guide/users-groups/best-practices), [account group assignments](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/manage-groups), [Entra SCIM](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad), [legacy groups](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/workspace-local-groups), [OAuth token federation](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/oauth-federation).
+
 #### Account console — Automatic Identity Management (AIM)
 
 Navigation: Account console > Security > Identity provider setup > Identity management.
