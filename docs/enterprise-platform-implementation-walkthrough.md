@@ -526,6 +526,156 @@ Run the leaver workflow in a non-production test group first. For a real leaver,
 
 Official references: [Entra account SCIM setup](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad), [SCIM token rotation and legacy connector migration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/), [Entra AIM](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/), [User deactivation and deletion](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/users). These are lab procedures and expected evidence, not results of a live deployment.
 
+#### Authentication and credential governance — Entra SSO, OAuth and PATs
+
+Provisioning establishes identity; authentication proves its identity; authorization controls what that principal can do. In this Azure reference design, Microsoft Entra ID provides interactive login for the account console and workspaces by default. Do not transplant the standalone Databricks password, email OTP, SAML setup or break-glass instructions from another cloud into Azure. Check the account's displayed authentication settings and use the enterprise Entra recovery process. [Azure authentication and access control](https://learn.microsoft.com/en-us/azure/databricks/security/auth/).
+
+```mermaid
+flowchart TD
+ H[Developer or analyst] -->|Entra SSO and Conditional Access| UI[Databricks workspace UI]
+ H -->|Interactive browser authorization| U[OAuth U2M]
+ P[CI/CD workload] -->|Trusted issuer JWT| F[Databricks federation policy]
+ F -->|Token exchange| M[Short-lived OAuth token]
+ S[Approved integration service principal] -->|Client credentials if federation unavailable| M
+ U --> API[Workspace or account API]
+ M --> API
+ UI --> AUTH[Workspace assignment, entitlements and ACLs]
+ API --> AUTH
+ AUTH --> UC[Unity Catalog privileges and bindings]
+ L[Legacy PAT exception] -->|Workspace-scoped authentication| API
+```
+
+| Scenario | Authentication choice | Permission controls |
+|---|---|---|
+| Data engineer using browser | Entra SSO, Conditional Access and MFA | Workspace group assignment, entitlements, job and compute ACLs, UC grants |
+| Engineer running CLI interactively | Databricks OAuth U2M | Same user permissions; no shared PAT |
+| GitHub Actions deployment | Databricks workload identity federation | Dedicated environment-specific deployment SP and federation policy |
+| Azure DevOps deployment | Azure Resource Manager service connection with Entra workload identity federation | Scoped Entra application identity and Databricks workspace assignment; approve PROD independently |
+| Azure-hosted automation | Supported Azure managed identity authentication | Register/assign identity and scope Databricks permissions; distinct from Access Connector identity for storage |
+| External application without federation support | Databricks OAuth M2M, scoped secret where supported | Restricted application principal and credential inventory |
+| Legacy integration | Time-limited PAT exception only where necessary | Workspace token permissions, approved scopes and revocation plan |
+
+**Lab 4E — Interactive SSO, Conditional Access and emergency access**
+
+1. Confirm Azure Databricks sign-in using the organization's Entra tenant and the account identity from Lab 4A. Entra login and SCIM synchronization are separate processes.
+2. IAM team: in Entra admin center > Protection > Conditional Access > Policies, inspect or propose the applicable policy for Databricks sign-in. Confirm target resources, pilot groups, licensed capabilities, required MFA/authentication strength, managed device or approved network conditions. Test in report-only mode and review Entra sign-in logs before enforcement.
+3. Validate from an authorized corporate client; for a private workspace, confirm its front-end Private Link and DNS path independently. Authentication does not make an unreachable private workspace reachable.
+4. Maintain approved cloud emergency-access accounts with independent phishing-resistant authentication, secure custody and monitored use. Coordinate Entra emergency-access policy exceptions with IAM; test the recovery path periodically. Ensure the intended Databricks recovery authority and network path are also available. Do not assume Entra recovery bypasses an Azure Databricks network restriction or a full identity provider outage.
+5. Test a permitted ordinary user, denied access, and an emergency-access exercise under change control. Save redacted sign-in and audit evidence.
+
+Official guidance: [Azure Databricks security baseline](https://learn.microsoft.com/en-us/security/benchmark/azure/baselines/azure-databricks-security-baseline), [Conditional Access MFA policy](https://learn.microsoft.com/en-us/entra/identity/conditional-access/policy-all-users-mfa-strength), [Entra emergency access](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access).
+
+**Lab 4F — OAuth U2M and M2M**
+
+| Method | Implementation |
+|---|---|
+| U2M | Use the Databricks CLI browser login and named profile; the CLI/SDK handles short-lived access token refresh. Do not copy token caches or use personal profiles for unattended automation. |
+| M2M | Create or identify the approved service principal in the account, assign it to the target workspace, grant only required resource permissions, and use OAuth client credentials. Databricks OAuth secrets are not the same as Entra app registration client secrets or SCIM tokens. |
+| Token endpoint | Workspace: workspace URL + `/oidc/v1/token`; account: account host + `/oidc/accounts/<account-id>/v1/token`. Use unified authentication rather than manually storing bearer tokens. |
+| Lifetime | OAuth access tokens generally last one hour; client secret expiry is a separate setting. Up to five Databricks OAuth secrets per service principal support planned rotation. |
+
+Example U2M smoke test (replace workspace hostname):
+
+```bash
+databricks auth login --host https://adb-<workspace-id>.<deployment-id>.azuredatabricks.net --profile dev
+databricks current-user me --profile dev
+```
+
+M2M fallback: Account console > User management > Service principals > selected principal > Credentials & secrets (or Workspace Settings > Identity and access > Service principals > Manage > Secrets). Generate a short-lived secret using the approved API scopes when available. Store securely in the deployment secret store, not this repository. Configure `DATABRICKS_HOST`, `DATABRICKS_CLIENT_ID`, `DATABRICKS_CLIENT_SECRET` and `DATABRICKS_AUTH_TYPE=oauth-m2m` for a workspace client. For account operations use account host and `DATABRICKS_ACCOUNT_ID`. Verify the expected service principal with a harmless identity call and test a permitted and prohibited operation.
+
+Rotation: provision new secret, distribute securely, validate each consumer, revoke previous secret, record expiry and accountable owner. OAuth-secret expiry monitoring needs its own alerting; PAT expiry notifications do not cover those secrets.
+
+Official guidance: [OAuth U2M](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/oauth-u2m), [OAuth M2M and scoped secrets](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/oauth-m2m).
+
+**Lab 4G — Secretless workload identity federation**
+
+```mermaid
+sequenceDiagram
+ participant CI as Protected CI environment
+ participant IDP as Trusted OIDC issuer
+ participant DB as Databricks token endpoint
+ participant API as Databricks API
+ CI->>IDP: Request workload JWT
+ IDP-->>CI: Signed short-lived JWT
+ CI->>DB: Exchange JWT, target service principal
+ DB->>DB: Verify issuer, signature, audience, subject and policy
+ DB-->>CI: Short-lived Databricks OAuth token
+ CI->>API: Request as deployment principal
+ API-->>CI: Authorized response
+```
+
+For workload-specific federation, an account admin binds a policy to the deployment service principal. An account-wide policy instead trusts an issuer for broader identity mappings; do not use it as a substitute for tightly bounded environment-specific automation. See [federation policy configuration](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/oauth-federation-policy).
+
+GitHub Actions implementation:
+
+- Create separate development and production deployment principals, grant workspace memberships and required bundle deployment permissions, and configure protected GitHub environments and approvals.
+- Account console > User management > Service principals > selected service principal > Federation policies (use supported CLI if needed). Configure issuer `https://token.actions.githubusercontent.com`, approved audience (Databricks account ID is recommended for this provider) and exact subject for the protected environment. Verify the actual subject format: newer or renamed/transferred GitHub repositories may include numeric repository and organization identifiers. Do not configure broad wildcard repository trust.
+- Example account-admin CLI command using a reviewed local JSON policy file: `databricks account service-principal-federation-policy create <numeric-service-principal-id> --json @federation-policy.json --profile account-admin`. The policy JSON contains `oidc_policy` with `issuer`, `audiences`, and `subject`. Use the numeric principal ID in the policy API, application/client ID in the workload.
+- For an authentication test, use an approved pinned CLI installation, then run the following workflow fragment (environment and repository variables must already exist):
+
+```yaml
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  validate-identity:
+    runs-on: ubuntu-latest # use an approved private-network runner for private workspaces
+    environment: dev
+    env:
+      DATABRICKS_AUTH_TYPE: github-oidc
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+    steps:
+      # Install the organization-approved pinned Databricks CLI first.
+      - name: Verify workload identity
+        run: databricks current-user me
+```
+
+For Azure DevOps, configure a workload-identity-federated Azure Resource Manager service connection under Project settings > Service connections. Authorize the specific pipeline, assign the associated Entra service principal in Databricks and use `AzureCLI@2` with the preconfigured service connection. Run Databricks CLI within that task using the authenticated Azure CLI session. This is an Entra-based authentication route, not necessarily the same Databricks federation policy used for GitHub. A self-hosted Azure runner may use a supported managed identity instead.
+
+Verify network reachability, environment separation, exact issuer/audience/subject, expected principal ID, least-privilege deployment access, production approvals and rejection of an unauthorized branch/environment. Do not print OIDC JWTs or access tokens in build logs. WIF replaces stored secrets, not access control or network security.
+
+Official guidance: [GitHub Actions federation](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/provider-github), [Azure DevOps authentication](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/auth-with-azure-devops), [Azure managed identity authentication](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/azure-mi-auth).
+
+**Lab 4H — PAT governance and credential lifecycle**
+
+| Control | Platform administration activity |
+|---|---|
+| Account token inventory | Account console > Security > Token report. Filter by workspace, owner, expiration and last usage, including inactive identities and tokens with no expiry; export to a restricted operational location when necessary. |
+| Restrict token creation and use | Workspace token permissions, controlled exception groups and narrowly scoped tokens where supported. Remove broad permissions after testing affected integrations. |
+| Enforce shorter lifetime | Workspace configuration key `maxTokenLifetimeDays` applies to new PATs. A 30-day exception maximum is an illustrative local standard, not a universal vendor requirement. Existing credentials require separate review. |
+| Disable legacy authentication | Workspace Settings > Advanced > Personal Access Tokens. Pilot before production; confirm Partner Connect and external integrations are compatible. Disabling PATs blocks use but does not delete them: unexpired tokens can become usable again if re-enabled. |
+| Revoke | Account token report or workspace token management API. Revoke stale, leaked or departed-user credentials immediately according to incident/termination procedures; Databricks automatically revokes PATs unused for at least 90 days. |
+| Expiry alerts | PAT email notifications approximate seven days before expiry; used SP PATs with lifetime over seven days generate admin notifications. Separately track OAuth secret expiry. |
+
+Example desired workspace configuration (illustrative, apply only after checking integrations):
+
+```hcl
+resource "databricks_workspace_conf" "pat_guardrails" {
+  custom_config = {
+    maxTokenLifetimeDays = "30"
+    enableTokens         = "false"
+  }
+}
+```
+
+If an approved integration still requires PATs, keep `enableTokens` enabled in that workspace and use narrowly scoped token permissions and lifetime controls rather than falsely declaring migration complete. Review actual plan, change impact and current provider support.
+
+**December 2026 credential lifecycle change:** The announced new default for new PATs and Databricks service principal OAuth secrets without explicit lifetimes is 14 days: effective for accounts created on or after December 17, 2026, and for existing accounts from March 15, 2027. The new 365-day maximum takes effect for all accounts on March 15, 2027. Existing issued credentials retain their original expiry; over-limit PAT requests are shortened, whereas over-limit OAuth-secret requests fail. Review pipelines and Terraform that omit lifetimes or assume a two-year maximum. Confirm tenant-specific rollout before modifying production. [Official upcoming changes](https://learn.microsoft.com/en-us/azure/databricks/release-notes/whats-coming).
+
+| Troubleshooting symptom | Check first |
+|---|---|
+| User exists but cannot sign in | Entra account status, Conditional Access result, network/DNS, account activation |
+| Login succeeds but workspace is unavailable | Target workspace assignment, explicit entitlements, ingress restrictions |
+| CLI/API 401 | Host, auth type, token expiry/issuer/audience, credential status |
+| CLI/API 403 | Principal assignment, object ACL, API scope, UC grants and applicable ingress policy |
+| Production pipeline fails after rotation | Correct environment secret reference, expiration, role and network access; never emit secret values in diagnostics |
+| WIF rejects pipeline | Exact subject, issuer, audience, protected environment and SP-bound federation policy |
+
+Official references: [PAT governance and token report](https://learn.microsoft.com/en-us/azure/databricks/admin/access-control/tokens), [token permissions](https://learn.microsoft.com/en-us/azure/databricks/security/auth/api-access-permissions), [legacy token scopes](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/pat).
+
+**Evidence pack:** record approved SSO/Conditional Access decisions, redacted sign-in log, expected CLI identity, deployment and denied-access test, token inventory counts and exception owners, rotation test and audit events. No actual credentials or company-specific identifiers belong in this repository. These are implementation procedures, not claims of a completed live deployment. Official pages linked here provide the source instructions; exact authentication/token-report portal screenshots were not verified in the retrieved documentation.
+
 #### Account console — Automatic Identity Management (AIM)
 
 Navigation: Account console > Security > Identity provider setup > Identity management.
