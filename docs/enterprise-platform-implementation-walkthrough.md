@@ -429,6 +429,103 @@ flowchart TD
 
 Official references: [Identity management and limits](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/), [identity best practices](https://learn.microsoft.com/en-us/azure/databricks/administration-guide/users-groups/best-practices), [account group assignments](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/manage-groups), [Entra SCIM](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad), [legacy groups](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/workspace-local-groups), [OAuth token federation](https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/oauth-federation).
 
+#### Account provisioning runbook — SCIM versus AIM
+
+The reference platform uses Microsoft Entra ID as its authoritative directory and account-level SCIM for approved users and groups. Automatic Identity Management (AIM) is the alternative native integration; the presence of an AIM toggle or generated SCIM token does not prove that a provisioning workflow is healthy. Do not change the established mechanism absent an approved migration.
+
+```mermaid
+flowchart LR
+  E[Microsoft Entra ID]
+  E -->|Scheduled provisioner| S[Entra enterprise app]
+  S -->|Account SCIM API and scoped token| A[Databricks account identities]
+  E -->|Native integration and JIT| I[AIM]
+  I --> A
+  A -->|Federated assignment| D[DEV]
+  A -->|Federated assignment| T[QA]
+  A -->|Federated assignment| P[PROD]
+```
+
+The two paths are alternatives for steady-state identity ownership; limited coexistence during an approved AIM migration follows the vendor migration instructions.
+
+![Official Azure Databricks account-level SCIM architecture](https://learn.microsoft.com/en-us/azure/databricks/_static/images/identity/account-level-scim-diagram-azure.png)
+
+[Source: Azure Databricks SCIM provisioning](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/).
+
+| Decision | Account-level Entra SCIM | Entra AIM |
+|---|---|---|
+| Setup | Entra provisioning application and Databricks SCIM token | Account console integration with Entra |
+| Identity types | Directly scoped users and groups | Users, groups and Entra service principals |
+| Nested group membership | Connector does not traverse nested groups; scope the relevant leaf groups explicitly | Supported |
+| Synchronization | Entra provisioning schedule | Databricks native directory resolution and sync, with mandatory just-in-time provisioning |
+| Credential lifecycle | Protect and rotate SCIM token | No separate SCIM connector token |
+| Operational posture | Retain working enterprise connector; auditable group scope | Native option for a new federated estate or approved migration; review JIT, group visibility and denylist |
+
+The Azure implementation focuses on Entra. Other cloud/IdP combinations in training material must be verified against the documentation for that cloud and provider before adoption. AIM defaults on for Azure Databricks accounts created after August 1, 2025. It requires identity-federated workspaces. Account limits are covered in the preceding identity federation section; verify connector-specific and workspace limits with the account team for larger estates.
+
+**Lab 4A — Configure account-level Entra SCIM from scratch**
+
+Prerequisites: Databricks Premium account, account admin, Entra Cloud Application Administrator and appropriate Entra licensing (Premium for group provisioning). Use a sandbox account or approved change window. Reuse an existing healthy account connector; do not generate a second token merely to rehearse this procedure.
+
+| Step | Console / action | Configuration and validation |
+|---|---|---|
+| 1 | Databricks Account console > Security > Identity provider setup | Under Identity provider sync (SCIM), generate a token if a new connector is approved. Copy the displayed Account SCIM URL and secret securely. Use an approved account-admin service principal token owner where operationally appropriate. |
+| 2 | Entra admin center > Enterprise applications | Create a gallery application using **Azure Databricks SCIM Provisioning Connector**. Give it an environment-appropriate name. |
+| 3 | Enterprise app > Provisioning | Select Automatic provisioning. Set the tenant URL to the copied Account SCIM URL and the secret field to the scoped SCIM token. Test connectivity; save only when successful. |
+| 4 | Enterprise app > Users and groups | Assign approved pilot users or direct-member security groups. Review provisioning scope and attribute mappings; use the enterprise-approved application assignment/sign-in settings. |
+| 5 | Enterprise app > Provisioning | Start provisioning and inspect the provisioning logs, including failures, skipped objects and membership operations. Wait for the scheduled cycle rather than assuming immediate sync. |
+| 6 | Databricks Account console > User management | Reconcile users and groups with the source membership and stable external IDs. Verify expected identities arrive without duplicate principals. |
+| 7 | Account console > Workspaces > Permissions | Assign the synchronized pilot group to the permitted workspace; apply its explicit entitlements and object/data grants separately. Validate using a regular user rather than an admin. |
+
+The SCIM token is scoped to the account provisioning API, not a general-purpose Databricks personal access token or Azure service principal secret. Example endpoint shape (copy actual value from console): `https://accounts.azuredatabricks.net/api/2.1/accounts/<account-id>/scim/v2/`. Do not save credentials in Git, notebook outputs, tickets or screenshots. Entra application sign-in restrictions and provisioning scope are separate from each other and from Databricks workspace assignment.
+
+**Token rotation:** Account console > Security > Identity provider setup > SCIM > Manage; generate the replacement with the approved owner, update the Entra connector within the documented 24-hour overlap, test the new connection, observe a successful provisioning cycle and confirm the old credential expires. For compromised credentials, follow the incident procedure and escalate rather than relying on the overlap. Record owner and rotation date, not the token value.
+
+**Lab 4B — Verify native Entra AIM**
+
+1. Check the account's existing AIM and SCIM configuration; inventory external IDs and workspace federation. Run the readiness report before an approved migration.
+2. If the change is approved, configure AIM in the account console using the controls described below. Review group visibility, the access denylist, and organizational sign-in boundaries; JIT cannot be disabled independently.
+3. In a federated test workspace, search for the approved Entra group under identity management and assign the minimum required entitlement. Test direct and nested membership in controlled test groups; verify a separately approved service principal can be resolved and assigned as intended.
+4. Compare account identity status, workspace assignment and effective access with the source directory. An externally discoverable principal is not automatically a workspace administrator or granted access to business datasets.
+
+![Official Azure Databricks AIM workspace group onboarding screen](https://learn.microsoft.com/en-us/azure/databricks/_static/images/identity/seamless-onboarding-add-group-workspace.png)
+
+[Source: Azure Databricks automatic identity management](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/).
+
+**Lab 4C — Retire legacy workspace-level SCIM**
+
+| Stage | Change and exit criterion |
+|---|---|
+| Inventory | Identify each old workspace connector, assigned users, groups, local group ACLs, workspace federation status and existing account identity IDs. |
+| Prepare | Enable identity federation on legacy workspaces as required; configure the replacement account connector with all intended principals in its scope. |
+| Verify | Reconcile account identities and memberships, pilot workspace access and external IDs against the inventory. |
+| Cut over | Stop the workspace-level provisioners only after account provisioning is verified. **Do not first remove their assigned users and groups**: doing so can deactivate workspace users. |
+| Migrate | Move legacy local group permissions to appropriate account groups and validate entitlements, object ACLs and UC privileges. Follow the vendor migration process rather than deleting groups prematurely. |
+| Close | Retire unused connector credentials after controlled validation and record sign-off. Avoid persistent duplicate provisioning ownership. |
+
+For SCIM-to-AIM (a different migration), use the readiness report and official Entra-specific migration procedure linked below; do not reuse the workspace-level shutdown sequence blindly.
+
+**Lab 4D — Offboarding and access removal**
+
+| Action | Scope and consequence |
+|---|---|
+| Remove membership in one business group | Removes that group's inherited access when synchronized; account presence and other access paths may remain. |
+| Remove workspace assignment | Removes that workspace membership (check inherited alternatives); does not delete the account user. |
+| Remove user from account-level SCIM application | Provisioner deactivates the identity across the account and workspaces; verify other in-scope memberships if removing an entire group. |
+| Deactivate account user | Blocks authentication while preserving principal permissions and owned resources. Existing tokens remain stored but unusable while inactive; explicitly revoke them to prevent reuse after reactivation. Owned compute may keep running and scheduled jobs may fail. |
+| Delete account user | Removes access across workspaces; can stop compute, break jobs and invalidate libraries or owner-credential dashboards. Re-adding within 90 days can restore previous permissions under the current Azure Databricks documented behavior, so deletion is not a guaranteed permanent grant purge. |
+
+Run the leaver workflow in a non-production test group first. For a real leaver, coordinate with IAM to block the identity using the sanctioned process, confirm provisioning convergence and effective access denial, revoke personal tokens, inspect active compute and scheduled workloads, transfer job/query/dashboard and data ownership, replace human run-as identities with approved service principals, review direct Azure roles and shared credential exposure, and remove source connector scope where required before any account deletion. Permanent deletion requires approval and a completed dependency review; otherwise the provisioner may recreate the user. Preserve audit evidence in the restricted operational store.
+
+| Evidence checkpoint | Pass criterion |
+|---|---|
+| Entra provisioning logs | Expected object and membership operations succeeded |
+| Account identity and workspace assignment | Correct group/source/status, no unintended workspace entitlement |
+| Effective access tests | Pilot can access approved DEV/QA assets; no unauthorized PROD data or admin access |
+| Leaver test | Removed identity cannot authenticate or use old credentials; workload continuity verified |
+| Audit and change record | Actor, time, approval, validation and remediation documented; no credentials or personal data exported to this repository |
+
+Official references: [Entra account SCIM setup](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/aad), [SCIM token rotation and legacy connector migration](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/scim/), [Entra AIM](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/automatic-identity-management/), [User deactivation and deletion](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/users). These are lab procedures and expected evidence, not results of a live deployment.
+
 #### Account console — Automatic Identity Management (AIM)
 
 Navigation: Account console > Security > Identity provider setup > Identity management.
