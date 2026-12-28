@@ -114,6 +114,115 @@ SELECT * FROM lab_finance_dev.gold.daily_balances ORDER BY region;
 
 Expected admin result: CA = 350.00 / 2 transactions; US = 80.00 / 1 transaction. All amounts and identifiers are fictional. Managed Delta table creation does not require a separate external location when eligible default storage is already available.
 
+### Complete matching DEV and simulated PRD structures (append-only)
+
+The previous block is the original bootstrap. If you already ran it, execute **only the new block below**; do not rerun the original inserts or catalog creation. Both catalogs now use the same bronze, silver, gold and restricted schema layout. The repository uses `lab_finance_prd`; if you created `lab_finance_prod` instead, consistently substitute that name in this lab (including the original grants and tests). Confirm both catalogs are owned by you and contain only disposable synthetic lab objects before running.
+
+The new block creates only missing objects and uses insert-only `MERGE` operations keyed by the lab's identifiers. It never replaces an existing table or overwrites an existing row. DEV and PRD use independent fictional seed data; do not copy production data into development. This is a one-workspace RBAC simulation, not a production promotion mechanism. In a real deployment, promote reviewed DDL and code, grant environment-specific permissions, and populate production through approved pipelines.
+
+```sql
+-- 1. Fill gaps in the original schema layout.
+CREATE SCHEMA IF NOT EXISTS lab_finance_dev.silver;
+CREATE SCHEMA IF NOT EXISTS lab_finance_dev.restricted;
+CREATE SCHEMA IF NOT EXISTS lab_finance_prd.bronze;
+CREATE SCHEMA IF NOT EXISTS lab_finance_prd.silver;
+CREATE SCHEMA IF NOT EXISTS lab_finance_prd.gold;
+
+-- 2. Create the missing production bronze counterpart and seed it.
+CREATE TABLE IF NOT EXISTS lab_finance_prd.bronze.transactions_raw
+LIKE lab_finance_dev.bronze.transactions_raw;
+
+MERGE INTO lab_finance_prd.bronze.transactions_raw AS t
+USING (SELECT * FROM VALUES
+  (1001, 'CA', CAST(120.00 AS DECIMAL(12,2))),
+  (1002, 'CA', CAST(280.00 AS DECIMAL(12,2))),
+  (1003, 'US', CAST(90.00 AS DECIMAL(12,2)))
+  AS v(transaction_id, region, amount)) AS s
+ON t.transaction_id = s.transaction_id
+WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
+VALUES (s.transaction_id, s.region, s.amount);
+
+-- 3. Add a silver transformation in each environment.
+CREATE TABLE IF NOT EXISTS lab_finance_dev.silver.transactions_clean
+LIKE lab_finance_dev.bronze.transactions_raw;
+
+CREATE TABLE IF NOT EXISTS lab_finance_prd.silver.transactions_clean
+LIKE lab_finance_prd.bronze.transactions_raw;
+
+MERGE INTO lab_finance_dev.silver.transactions_clean AS t
+USING (
+  SELECT transaction_id, upper(trim(region)) AS region, amount
+  FROM lab_finance_dev.bronze.transactions_raw
+  WHERE transaction_id IS NOT NULL AND region IS NOT NULL AND amount IS NOT NULL
+) AS s
+ON t.transaction_id = s.transaction_id
+WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
+VALUES (s.transaction_id, s.region, s.amount);
+
+MERGE INTO lab_finance_prd.silver.transactions_clean AS t
+USING (
+  SELECT transaction_id, upper(trim(region)) AS region, amount
+  FROM lab_finance_prd.bronze.transactions_raw
+  WHERE transaction_id IS NOT NULL AND region IS NOT NULL AND amount IS NOT NULL
+) AS s
+ON t.transaction_id = s.transaction_id
+WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
+VALUES (s.transaction_id, s.region, s.amount);
+
+-- 4. Create the missing production gold counterpart.
+CREATE TABLE IF NOT EXISTS lab_finance_prd.gold.daily_balances
+LIKE lab_finance_dev.gold.daily_balances;
+
+MERGE INTO lab_finance_prd.gold.daily_balances AS t
+USING (
+  SELECT region, SUM(amount) AS total_balance, COUNT(*) AS txn_count
+  FROM lab_finance_prd.silver.transactions_clean
+  GROUP BY region
+) AS s
+ON t.region = s.region
+WHEN NOT MATCHED THEN INSERT (region, total_balance, txn_count)
+VALUES (s.region, s.total_balance, s.txn_count);
+
+-- 5. Create the missing DEV restricted counterpart with fictional data.
+CREATE TABLE IF NOT EXISTS lab_finance_dev.restricted.payroll
+LIKE lab_finance_prd.restricted.payroll;
+
+MERGE INTO lab_finance_dev.restricted.payroll AS t
+USING (SELECT * FROM VALUES
+  (201, 'Finance', CAST(65000.00 AS DECIMAL(12,2))),
+  (202, 'Technology', CAST(82000.00 AS DECIMAL(12,2)))
+  AS v(employee_key, department, salary)) AS s
+ON t.employee_key = s.employee_key
+WHEN NOT MATCHED THEN INSERT (employee_key, department, salary)
+VALUES (s.employee_key, s.department, s.salary);
+```
+
+Validate as admin, before any persona grants:
+
+```sql
+SELECT 'DEV' AS environment, 'bronze.transactions_raw' AS object_name, COUNT(*) AS rows FROM lab_finance_dev.bronze.transactions_raw
+UNION ALL SELECT 'PRD','bronze.transactions_raw',COUNT(*) FROM lab_finance_prd.bronze.transactions_raw
+UNION ALL SELECT 'DEV','silver.transactions_clean',COUNT(*) FROM lab_finance_dev.silver.transactions_clean
+UNION ALL SELECT 'PRD','silver.transactions_clean',COUNT(*) FROM lab_finance_prd.silver.transactions_clean
+UNION ALL SELECT 'DEV','gold.daily_balances',COUNT(*) FROM lab_finance_dev.gold.daily_balances
+UNION ALL SELECT 'PRD','gold.daily_balances',COUNT(*) FROM lab_finance_prd.gold.daily_balances
+UNION ALL SELECT 'DEV','restricted.payroll',COUNT(*) FROM lab_finance_dev.restricted.payroll
+UNION ALL SELECT 'PRD','restricted.payroll',COUNT(*) FROM lab_finance_prd.restricted.payroll
+ORDER BY object_name, environment;
+```
+
+Expected on a clean lab: three bronze and silver rows, two gold and two payroll rows in each catalog. DEV daily balances: CA 350.00 / 2 and US 80.00 / 1; PRD daily balances: CA 400.00 / 2 and US 90.00 / 1. Existing extra rows are not removed. The seed logic assumes unique transaction IDs, regions in the summary, and employee keys; this insert-only exercise is not a production refresh or CDC implementation.
+
+| Schema | Table in each catalog |
+|---|---|
+| bronze | transactions_raw |
+| silver | transactions_clean |
+| gold | daily_balances |
+| restricted | payroll |
+
+Matching structures do not imply matching permissions. Keep payroll restricted in both catalogs. The later gold-only analyst grants and negative tests remain unchanged; no new grants are issued in this block. Later monthly/future balance tables are temporary DEV inheritance test objects and intentionally need not be promoted. This block covers the tables in the checked-in initial SQL only; any additional manually created raw table must be reviewed separately.
+
+
 ## 4. Prove the negative baseline (non-admin)
 
 Run statements one at a time (failure is expected and should not stop later tests).
