@@ -22,10 +22,15 @@ flowchart TD
   SQL --> UC[Regional Unity Catalog metastore]
   CL --> UC
   UC --> DEV[lab_finance_dev catalog]
-  UC --> PROD[lab_finance_prd catalog]
-  DEV --> BR[bronze.transactions_raw]
-  DEV --> GOLD[gold.daily_balances]
-  PROD --> PAY[restricted.payroll]
+  UC --> PROD[lab_finance_prod catalog]
+  DEV --> D1[bronze.transactions_raw]
+  DEV --> D2[silver.transactions_clean]
+  DEV --> D3[gold.daily_balances]
+  DEV --> D4[restricted.payroll]
+  PROD --> P1[bronze.transactions_raw]
+  PROD --> P2[silver.transactions_clean]
+  PROD --> P3[gold.daily_balances]
+  PROD --> P4[restricted.payroll]
   DEV -. managed storage .-> ST[Databricks default storage or approved cloud storage]
   PROD -. managed storage .-> ST
   UC --> AUD[Audit and query history]
@@ -66,6 +71,12 @@ SELECT 1 AS compute_connectivity;
 
 Replace `databricks_users` in every SQL block with the verified test group's exact account name. If the non-admin membership returns false, fix identity provisioning/assignment before changing UC permissions. Record expected identity and result privately. Do not post real email addresses, IDs or screenshots containing them.
 
+### Optional full persona onboarding
+
+Create the seven human role groups in Entra ID as security groups. Sync or discover them through AIM; verify that the configured visibility rules cover the intended groups and that membership is actually effective. Do not assume that nesting a group automatically makes it visible. Keep a general onboarding group separate from role-specific UC grants. Assign only approved personas to the existing workspace and their required entitlements. For the gold-only test, use `grp-finance-analysts` in place of `databricks_users` throughout if you created that persona; do not reuse a group containing administrators or engineers with conflicting privileges.
+
+Create `sp-finance-prod-job` as a Databricks-managed service principal under Account console > User management > Service principals. No Entra app registration is needed for this lab identity. In Workspaces > existing workspace > Permissions, assign USER and workspace access; SQL access only if using SQL tasks. Do not grant admin or consumer access. Compute, job/delegation and data privileges remain separate (see 7D).
+
 ### Official UI references
 
 - [Databricks warehouse ACLs](https://docs.databricks.com/aws/en/security/auth/access-control/#sql-warehouse-acls)
@@ -78,77 +89,55 @@ Replace `databricks_users` in every SQL block with the verified test group's exa
 
 Open workspace Catalog Explorer. Confirm the workspace is UC-enabled; the region/metastore attachment can be checked from account console > Catalog/Workspaces. In Catalog Explorer > Create catalog, choose **Use default storage** if the option exists. This is supported on serverless workspaces and does not require customer-managed bucket credentials. If using a classic workspace with suitable metastore managed storage, a standard managed catalog can inherit it. If neither option exists or privileges are absent, stop and ask the administrator; do not create cloud infrastructure for this lab.
 
-Fallback for an existing eligible workspace catalog: under a catalog you own and that has managed storage, create three uniquely named schemas (`lab_finance_bronze`, `lab_finance_gold`, `lab_finance_restricted`) and adapt the SQL to those identifiers. Use this only if the test user has no broad inherited grants that invalidate the negative tests. Do not revoke existing workspace-wide permissions or change the original catalog. If inherited access cannot be isolated, stop and use a separately authorized catalog later.
+Fallback for an existing eligible workspace catalog: under a catalog you own and that has managed storage, create four uniquely named schemas (`lab_finance_bronze`, `lab_finance_silver`, `lab_finance_gold`, `lab_finance_restricted`) and adapt the SQL to those identifiers. Use this only if the test user has no broad inherited grants that invalidate the negative tests. Do not revoke existing workspace-wide permissions or change the original catalog. If inherited access cannot be isolated, stop and use a separately authorized catalog later.
 
 ### Create catalogs and schemas
 
-In Catalog Explorer > Create catalog > name `lab_finance_dev` > Use default storage where offered > Create. Repeat for `lab_finance_prd`, which simulates production only; it is NOT a production environment. Inspect current ownership, workspace binding and permissions. Alternatively execute each statement below **instead of** creating those same objects in the UI. Before executing, check that these names do not belong to an existing project; use unique names if needed. Do not reuse pre-existing objects.
+Use two catalogs in the **existing** non-production workspace: `lab_finance_dev` and `lab_finance_prod`. Both have bronze, silver, gold and restricted schemas. The second catalog only simulates production; it is not a real production environment. If an older lab used `lab_finance_prd`, use that existing name consistently instead; do not create a third catalog or rename one automatically. Confirm ownership and that these are disposable synthetic lab objects, not existing project assets.
+
+Catalog Explorer > Create catalog > Standard > Use default storage (where offered). On the selected catalog page, use **Create schema** at the top right; leave managed storage location blank to inherit eligible catalog storage. If the catalogs already exist, skip the following catalog commands. Otherwise use the UI or SQL for new catalogs, not both.
 
 ```sql
 SHOW CATALOGS;
--- Run only for new lab catalog names, after checking storage support.
-CREATE CATALOG lab_finance_dev COMMENT 'Synthetic finance RBAC practice';
-CREATE CATALOG lab_finance_prd COMMENT 'Synthetic production isolation practice';
-CREATE SCHEMA lab_finance_dev.bronze;
-CREATE SCHEMA lab_finance_dev.gold;
-CREATE SCHEMA lab_finance_prd.restricted;
-
-CREATE TABLE lab_finance_dev.bronze.transactions_raw (
-  transaction_id INT, region STRING, amount DECIMAL(12,2)
-) USING DELTA;
-INSERT INTO lab_finance_dev.bronze.transactions_raw VALUES
-  (1,'CA',100.00),(2,'CA',250.00),(3,'US',80.00);
-
-CREATE TABLE lab_finance_dev.gold.daily_balances USING DELTA AS
-SELECT region, SUM(amount) AS total_balance, COUNT(*) AS txn_count
-FROM lab_finance_dev.bronze.transactions_raw GROUP BY region;
-
-CREATE TABLE lab_finance_prd.restricted.payroll (
-  employee_key INT, department STRING, salary DECIMAL(12,2)
-) USING DELTA;
-INSERT INTO lab_finance_prd.restricted.payroll VALUES
-  (101,'Finance',75000.00),(102,'Technology',92500.00);
-
-SELECT * FROM lab_finance_dev.gold.daily_balances ORDER BY region;
+CREATE CATALOG IF NOT EXISTS lab_finance_dev COMMENT 'Synthetic finance RBAC practice';
+CREATE CATALOG IF NOT EXISTS lab_finance_prod COMMENT 'Synthetic production isolation practice';
 ```
 
-Expected admin result: CA = 350.00 / 2 transactions; US = 80.00 / 1 transaction. All amounts and identifiers are fictional. Managed Delta table creation does not require a separate external location when eligible default storage is already available.
+### Complete both environments — append-only setup SQL
 
-### Complete matching DEV and simulated PRD structures (append-only)
-
-The previous block is the original bootstrap. If you already ran it, execute **only the new block below**; do not rerun the original inserts or catalog creation. Both catalogs now use the same bronze, silver, gold and restricted schema layout. The repository uses `lab_finance_prd`; if you created `lab_finance_prod` instead, consistently substitute that name in this lab (including the original grants and tests). Confirm both catalogs are owned by you and contain only disposable synthetic lab objects before running.
-
-The new block creates only missing objects and uses insert-only `MERGE` operations keyed by the lab's identifiers. It never replaces an existing table or overwrites an existing row. DEV and PRD use independent fictional seed data; do not copy production data into development. This is a one-workspace RBAC simulation, not a production promotion mechanism. In a real deployment, promote reviewed DDL and code, grant environment-specific permissions, and populate production through approved pipelines.
+**Existing lab:** paste this block into a new SQL notebook cell after the earlier setup. Do not rerun your original INSERT statements. **New lab:** run this block after catalog creation. Use your admin session and eligible serverless compute or SQL warehouse. This single block handles both fresh and partially created lab objects. All statements are explicitly qualified, and inserts only fill missing keys. No drop, overwrite, update, or copying production data to development. Verify existing object schemas and unique seed keys first; if they differ from these definitions, stop and reconcile them. No automatic repair of inconsistent existing records is attempted.
 
 ```sql
--- 1. Fill gaps in the original schema layout.
+-- DEV: create missing schemas and tables.
+CREATE SCHEMA IF NOT EXISTS lab_finance_dev.bronze;
 CREATE SCHEMA IF NOT EXISTS lab_finance_dev.silver;
+CREATE SCHEMA IF NOT EXISTS lab_finance_dev.gold;
 CREATE SCHEMA IF NOT EXISTS lab_finance_dev.restricted;
-CREATE SCHEMA IF NOT EXISTS lab_finance_prd.bronze;
-CREATE SCHEMA IF NOT EXISTS lab_finance_prd.silver;
-CREATE SCHEMA IF NOT EXISTS lab_finance_prd.gold;
+CREATE TABLE IF NOT EXISTS lab_finance_dev.bronze.transactions_raw (
+  transaction_id INT, region STRING, amount DECIMAL(12,2)
+) USING DELTA;
+CREATE TABLE IF NOT EXISTS lab_finance_dev.silver.transactions_clean (
+  transaction_id INT, region STRING, amount DECIMAL(12,2)
+) USING DELTA;
+CREATE TABLE IF NOT EXISTS lab_finance_dev.gold.daily_balances (
+  region STRING, total_balance DECIMAL(22,2), txn_count BIGINT
+) USING DELTA;
+CREATE TABLE IF NOT EXISTS lab_finance_dev.restricted.payroll (
+  employee_key INT, department STRING, salary DECIMAL(12,2)
+) USING DELTA;
 
--- 2. Create the missing production bronze counterpart and seed it.
-CREATE TABLE IF NOT EXISTS lab_finance_prd.bronze.transactions_raw
-LIKE lab_finance_dev.bronze.transactions_raw;
-
-MERGE INTO lab_finance_prd.bronze.transactions_raw AS t
+-- Insert only missing raw transaction keys.
+MERGE INTO lab_finance_dev.bronze.transactions_raw AS t
 USING (SELECT * FROM VALUES
-  (1001, 'CA', CAST(120.00 AS DECIMAL(12,2))),
-  (1002, 'CA', CAST(280.00 AS DECIMAL(12,2))),
-  (1003, 'US', CAST(90.00 AS DECIMAL(12,2)))
+  (1, 'CA', CAST(100.00 AS DECIMAL(12,2))),
+  (2, 'CA', CAST(250.00 AS DECIMAL(12,2))),
+  (3, 'US', CAST(80.00 AS DECIMAL(12,2)))
   AS v(transaction_id, region, amount)) AS s
 ON t.transaction_id = s.transaction_id
 WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
 VALUES (s.transaction_id, s.region, s.amount);
 
--- 3. Add a silver transformation in each environment.
-CREATE TABLE IF NOT EXISTS lab_finance_dev.silver.transactions_clean
-LIKE lab_finance_dev.bronze.transactions_raw;
-
-CREATE TABLE IF NOT EXISTS lab_finance_prd.silver.transactions_clean
-LIKE lab_finance_prd.bronze.transactions_raw;
-
+-- Populate missing silver keys using this environment's own bronze.
 MERGE INTO lab_finance_dev.silver.transactions_clean AS t
 USING (
   SELECT transaction_id, upper(trim(region)) AS region, amount
@@ -159,34 +148,17 @@ ON t.transaction_id = s.transaction_id
 WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
 VALUES (s.transaction_id, s.region, s.amount);
 
-MERGE INTO lab_finance_prd.silver.transactions_clean AS t
-USING (
-  SELECT transaction_id, upper(trim(region)) AS region, amount
-  FROM lab_finance_prd.bronze.transactions_raw
-  WHERE transaction_id IS NOT NULL AND region IS NOT NULL AND amount IS NOT NULL
-) AS s
-ON t.transaction_id = s.transaction_id
-WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
-VALUES (s.transaction_id, s.region, s.amount);
-
--- 4. Create the missing production gold counterpart.
-CREATE TABLE IF NOT EXISTS lab_finance_prd.gold.daily_balances
-LIKE lab_finance_dev.gold.daily_balances;
-
-MERGE INTO lab_finance_prd.gold.daily_balances AS t
+-- Populate missing gold regions; do not overwrite an existing aggregate.
+MERGE INTO lab_finance_dev.gold.daily_balances AS t
 USING (
   SELECT region, SUM(amount) AS total_balance, COUNT(*) AS txn_count
-  FROM lab_finance_prd.silver.transactions_clean
-  GROUP BY region
+  FROM lab_finance_dev.silver.transactions_clean GROUP BY region
 ) AS s
 ON t.region = s.region
 WHEN NOT MATCHED THEN INSERT (region, total_balance, txn_count)
 VALUES (s.region, s.total_balance, s.txn_count);
 
--- 5. Create the missing DEV restricted counterpart with fictional data.
-CREATE TABLE IF NOT EXISTS lab_finance_dev.restricted.payroll
-LIKE lab_finance_prd.restricted.payroll;
-
+-- Independent fictional payroll records.
 MERGE INTO lab_finance_dev.restricted.payroll AS t
 USING (SELECT * FROM VALUES
   (201, 'Finance', CAST(65000.00 AS DECIMAL(12,2))),
@@ -195,33 +167,94 @@ USING (SELECT * FROM VALUES
 ON t.employee_key = s.employee_key
 WHEN NOT MATCHED THEN INSERT (employee_key, department, salary)
 VALUES (s.employee_key, s.department, s.salary);
+
+-- PROD: create missing schemas and tables.
+CREATE SCHEMA IF NOT EXISTS lab_finance_prod.bronze;
+CREATE SCHEMA IF NOT EXISTS lab_finance_prod.silver;
+CREATE SCHEMA IF NOT EXISTS lab_finance_prod.gold;
+CREATE SCHEMA IF NOT EXISTS lab_finance_prod.restricted;
+CREATE TABLE IF NOT EXISTS lab_finance_prod.bronze.transactions_raw (
+  transaction_id INT, region STRING, amount DECIMAL(12,2)
+) USING DELTA;
+CREATE TABLE IF NOT EXISTS lab_finance_prod.silver.transactions_clean (
+  transaction_id INT, region STRING, amount DECIMAL(12,2)
+) USING DELTA;
+CREATE TABLE IF NOT EXISTS lab_finance_prod.gold.daily_balances (
+  region STRING, total_balance DECIMAL(22,2), txn_count BIGINT
+) USING DELTA;
+CREATE TABLE IF NOT EXISTS lab_finance_prod.restricted.payroll (
+  employee_key INT, department STRING, salary DECIMAL(12,2)
+) USING DELTA;
+
+-- Insert only missing raw transaction keys.
+MERGE INTO lab_finance_prod.bronze.transactions_raw AS t
+USING (SELECT * FROM VALUES
+  (1001, 'CA', CAST(120.00 AS DECIMAL(12,2))),
+  (1002, 'CA', CAST(280.00 AS DECIMAL(12,2))),
+  (1003, 'US', CAST(90.00 AS DECIMAL(12,2)))
+  AS v(transaction_id, region, amount)) AS s
+ON t.transaction_id = s.transaction_id
+WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
+VALUES (s.transaction_id, s.region, s.amount);
+
+-- Populate missing silver keys using this environment's own bronze.
+MERGE INTO lab_finance_prod.silver.transactions_clean AS t
+USING (
+  SELECT transaction_id, upper(trim(region)) AS region, amount
+  FROM lab_finance_prod.bronze.transactions_raw
+  WHERE transaction_id IS NOT NULL AND region IS NOT NULL AND amount IS NOT NULL
+) AS s
+ON t.transaction_id = s.transaction_id
+WHEN NOT MATCHED THEN INSERT (transaction_id, region, amount)
+VALUES (s.transaction_id, s.region, s.amount);
+
+-- Populate missing gold regions; do not overwrite an existing aggregate.
+MERGE INTO lab_finance_prod.gold.daily_balances AS t
+USING (
+  SELECT region, SUM(amount) AS total_balance, COUNT(*) AS txn_count
+  FROM lab_finance_prod.silver.transactions_clean GROUP BY region
+) AS s
+ON t.region = s.region
+WHEN NOT MATCHED THEN INSERT (region, total_balance, txn_count)
+VALUES (s.region, s.total_balance, s.txn_count);
+
+-- Independent fictional payroll records.
+MERGE INTO lab_finance_prod.restricted.payroll AS t
+USING (SELECT * FROM VALUES
+  (101, 'Finance', CAST(75000.00 AS DECIMAL(12,2))),
+  (102, 'Technology', CAST(92500.00 AS DECIMAL(12,2)))
+  AS v(employee_key, department, salary)) AS s
+ON t.employee_key = s.employee_key
+WHEN NOT MATCHED THEN INSERT (employee_key, department, salary)
+VALUES (s.employee_key, s.department, s.salary);
+
 ```
 
-Validate as admin, before any persona grants:
+### Validate both catalogs before assigning permissions
 
 ```sql
-SELECT 'DEV' AS environment, 'bronze.transactions_raw' AS object_name, COUNT(*) AS rows FROM lab_finance_dev.bronze.transactions_raw
-UNION ALL SELECT 'PRD','bronze.transactions_raw',COUNT(*) FROM lab_finance_prd.bronze.transactions_raw
-UNION ALL SELECT 'DEV','silver.transactions_clean',COUNT(*) FROM lab_finance_dev.silver.transactions_clean
-UNION ALL SELECT 'PRD','silver.transactions_clean',COUNT(*) FROM lab_finance_prd.silver.transactions_clean
-UNION ALL SELECT 'DEV','gold.daily_balances',COUNT(*) FROM lab_finance_dev.gold.daily_balances
-UNION ALL SELECT 'PRD','gold.daily_balances',COUNT(*) FROM lab_finance_prd.gold.daily_balances
-UNION ALL SELECT 'DEV','restricted.payroll',COUNT(*) FROM lab_finance_dev.restricted.payroll
-UNION ALL SELECT 'PRD','restricted.payroll',COUNT(*) FROM lab_finance_prd.restricted.payroll
+SELECT 'DEV' AS environment, 'bronze.transactions_raw' AS object_name, COUNT(*) AS row_count FROM lab_finance_dev.bronze.transactions_raw
+UNION ALL SELECT 'DEV' AS environment, 'silver.transactions_clean' AS object_name, COUNT(*) AS row_count FROM lab_finance_dev.silver.transactions_clean
+UNION ALL SELECT 'DEV' AS environment, 'gold.daily_balances' AS object_name, COUNT(*) AS row_count FROM lab_finance_dev.gold.daily_balances
+UNION ALL SELECT 'DEV' AS environment, 'restricted.payroll' AS object_name, COUNT(*) AS row_count FROM lab_finance_dev.restricted.payroll
+UNION ALL SELECT 'PROD' AS environment, 'bronze.transactions_raw' AS object_name, COUNT(*) AS row_count FROM lab_finance_prod.bronze.transactions_raw
+UNION ALL SELECT 'PROD' AS environment, 'silver.transactions_clean' AS object_name, COUNT(*) AS row_count FROM lab_finance_prod.silver.transactions_clean
+UNION ALL SELECT 'PROD' AS environment, 'gold.daily_balances' AS object_name, COUNT(*) AS row_count FROM lab_finance_prod.gold.daily_balances
+UNION ALL SELECT 'PROD' AS environment, 'restricted.payroll' AS object_name, COUNT(*) AS row_count FROM lab_finance_prod.restricted.payroll
 ORDER BY object_name, environment;
+
+SELECT * FROM lab_finance_dev.gold.daily_balances ORDER BY region;
+SELECT * FROM lab_finance_prod.gold.daily_balances ORDER BY region;
 ```
 
-Expected on a clean lab: three bronze and silver rows, two gold and two payroll rows in each catalog. DEV daily balances: CA 350.00 / 2 and US 80.00 / 1; PRD daily balances: CA 400.00 / 2 and US 90.00 / 1. Existing extra rows are not removed. The seed logic assumes unique transaction IDs, regions in the summary, and employee keys; this insert-only exercise is not a production refresh or CDC implementation.
+| Schema | Table in DEV and PROD | Expected rows in each fresh catalog |
+|---|---|---:|
+| bronze | transactions_raw | 3 |
+| silver | transactions_clean | 3 |
+| gold | daily_balances | 2 |
+| restricted | payroll | 2 |
 
-| Schema | Table in each catalog |
-|---|---|
-| bronze | transactions_raw |
-| silver | transactions_clean |
-| gold | daily_balances |
-| restricted | payroll |
-
-Matching structures do not imply matching permissions. Keep payroll restricted in both catalogs. The later gold-only analyst grants and negative tests remain unchanged; no new grants are issued in this block. Later monthly/future balance tables are temporary DEV inheritance test objects and intentionally need not be promoted. This block covers the tables in the checked-in initial SQL only; any additional manually created raw table must be reviewed separately.
-
+Expected DEV gold: CA 350.00 / 2, US 80.00 / 1. Expected PROD gold: CA 400.00 / 2, US 90.00 / 1. Any extra rows, duplicates or stale aggregates already present are preserved: inspect and reconcile separately before expecting these exact counts. This is an insert-only lab, not a production CDC or aggregate-refresh pipeline. Both environments have the same structure but independent fictional records; promote reviewed code and DDL, not DEV data. No new user/data grants are issued in this setup. Any extra manually created raw tables require a separate schema review; the script covers the checked-in lab tables only.
 
 ## 4. Prove the negative baseline (non-admin)
 
@@ -231,10 +264,15 @@ Run statements one at a time (failure is expected and should not stop later test
 SELECT 1;
 SELECT * FROM lab_finance_dev.gold.daily_balances;
 SELECT * FROM lab_finance_dev.bronze.transactions_raw;
-SELECT * FROM lab_finance_prd.restricted.payroll;
+SELECT * FROM lab_finance_dev.silver.transactions_clean;
+SELECT * FROM lab_finance_dev.restricted.payroll;
+SELECT * FROM lab_finance_prod.bronze.transactions_raw;
+SELECT * FROM lab_finance_prod.silver.transactions_clean;
+SELECT * FROM lab_finance_prod.gold.daily_balances;
+SELECT * FROM lab_finance_prod.restricted.payroll;
 ```
 
-`SELECT 1` should work. All three data queries should fail before grants. A catalog may still be discoverable because of BROWSE, which grants metadata visibility, not table SELECT. If a query unexpectedly succeeds, inspect direct/group grants, parent grants and ownership before continuing; do not change existing shared permissions.
+`SELECT 1` should work. All eight data queries should fail before grants. A catalog may still be discoverable because of BROWSE, which grants metadata visibility, not table SELECT. If a query unexpectedly succeeds, inspect direct/group grants, parent grants and ownership before continuing; do not change existing shared permissions.
 
 ## 5. Fulfill a read-only finance analyst request (admin)
 
@@ -250,7 +288,7 @@ GRANT SELECT ON TABLE lab_finance_dev.gold.daily_balances TO `databricks_users`;
 SHOW GRANTS ON CATALOG lab_finance_dev;
 SHOW GRANTS ON SCHEMA lab_finance_dev.gold;
 SHOW GRANTS ON TABLE lab_finance_dev.gold.daily_balances;
-SHOW GRANTS ON CATALOG lab_finance_prd;
+SHOW GRANTS ON CATALOG lab_finance_prod;
 ```
 
 The three privileges form the minimum path to read this single table. Neither parent USE privilege confers SELECT or MODIFY. Avoid `ALL PRIVILEGES` and catalog-wide SELECT for this request. Review effective inherited grants as well as these explicit assignments.
@@ -262,10 +300,14 @@ The three privileges form the minimum path to read this single table. Neither pa
 | Compute | `SELECT 1` | Success |
 | Authorized gold | `SELECT * FROM lab_finance_dev.gold.daily_balances ORDER BY region` | Two expected aggregate rows |
 | Raw transactions | `SELECT * FROM lab_finance_dev.bronze.transactions_raw` | Denied |
-| Simulated production payroll | `SELECT * FROM lab_finance_prd.restricted.payroll` | Denied |
+| DEV silver | `SELECT * FROM lab_finance_dev.silver.transactions_clean` | Denied |
+| DEV restricted payroll | `SELECT * FROM lab_finance_dev.restricted.payroll` | Denied |
+| Simulated PROD bronze/silver | Query `lab_finance_prod.bronze.transactions_raw` and `lab_finance_prod.silver.transactions_clean` separately | Denied |
+| Simulated PROD gold | `SELECT * FROM lab_finance_prod.gold.daily_balances` | Denied |
+| Simulated production payroll | `SELECT * FROM lab_finance_prod.restricted.payroll` | Denied |
 | Unauthorized table creation | `CREATE TABLE lab_finance_dev.gold.unauthorized_test (id INT) USING DELTA` | Denied |
 | Unauthorized write | `INSERT INTO lab_finance_dev.gold.daily_balances VALUES ('TEST',0,0)` | Denied |
-| Privilege escalation | `GRANT SELECT ON TABLE lab_finance_dev.gold.daily_balances TO `databricks_users`` | Denied |
+| Privilege escalation | ``GRANT SELECT ON TABLE lab_finance_dev.gold.daily_balances TO `databricks_users` `` | Denied |
 
 Execute only against freshly created synthetic lab objects. If a negative test succeeds, stop, preserve evidence, inspect the actual identity and inherited permissions and have the admin remove any lab-only test row/object before proceeding. Do not treat a missing table or connectivity error as proof of permission denial: confirm the admin can query the same object.
 
@@ -314,6 +356,30 @@ Same-region workspaces attached to a metastore can share governed catalogs subje
 
 If a second workspace already exists and is eligible, test with a user who holds the required data grants from both workspaces: allowed workspace succeeds, unbound workspace fails. Do not create another workspace merely for this exercise. In a single workspace, mark cross-workspace test Not Run; the two synthetic catalogs only demonstrate grant-based isolation.
 
+### 7D. Service principal runtime authorization (optional)
+
+Use the existing service principal, not a human login. Account console > User management > Service principals > select the principal > permissions/roles: an authorized deployment operator needs Service Principal User to configure Run as; Manager alone is insufficient. Never grant this role to all workspace users.
+
+For a simple smoke test, create a separate read-only notebook with a SQL cell (not the administrator setup notebook). Give the service principal only the required notebook access, and grant the required USE CATALOG, USE SCHEMA, SELECT using its application ID as the Unity Catalog principal (substitute the actual ID; do not publish it).
+
+```sql
+-- Replace the placeholder with the service principal application ID.
+GRANT USE CATALOG ON CATALOG lab_finance_prod TO `<application-id>`;
+GRANT USE SCHEMA ON SCHEMA lab_finance_prod.gold TO `<application-id>`;
+GRANT SELECT ON TABLE lab_finance_prod.gold.daily_balances TO `<application-id>`;
+```
+
+Jobs & Pipelines > Create job > Notebook task > select the read-only notebook and eligible serverless job compute. Set Run as to the service principal; run once. If using a SQL warehouse instead, separately grant CAN USE and verify the chosen SQL task's execution identity (saved SQL assets can have different sharing behavior). No classic cluster policy is required for serverless job compute.
+
+Notebook smoke test:
+
+```sql
+SELECT current_user() AS execution_identity;
+SELECT * FROM lab_finance_prod.gold.daily_balances ORDER BY region;
+```
+
+Confirm the execution identity is the service principal and the two expected rows return on clean data. In a separate test run, query PROD restricted payroll and expect permission denial. Do not grant payroll or raw access simply to make it work. For a future transformation job, authorize only the required source SELECT and target SELECT/MODIFY and use a different task with approved DML. Keep job management and run permissions narrow because a privileged job can expose output. Revoke temporary principal grants on these lab objects when finished.
+
 ## 8. Revoke access, demonstrate offboarding and capture evidence
 
 Admin revokes the temporary analyst grant (only on lab objects):
@@ -339,7 +405,7 @@ FROM system.access.audit
 WHERE event_time >= current_timestamp() - INTERVAL 24 HOURS
   AND lower(service_name) = 'unitycatalog'
   AND (lower(to_json(request_params)) LIKE '%lab_finance_dev%'
-       OR lower(to_json(request_params)) LIKE '%lab_finance_prd%')
+       OR lower(to_json(request_params)) LIKE '%lab_finance_prod%')
 ORDER BY event_time DESC
 LIMIT 100;
 
@@ -349,7 +415,7 @@ SELECT start_time, workspace_id, statement_id, executed_by,
 FROM system.query.history
 WHERE start_time >= current_timestamp() - INTERVAL 24 HOURS
   AND (lower(statement_text) LIKE '%lab_finance_dev%'
-       OR lower(statement_text) LIKE '%lab_finance_prd%')
+       OR lower(statement_text) LIKE '%lab_finance_prod%')
   AND lower(statement_text) NOT LIKE '%system.query.history%'
 ORDER BY start_time DESC
 LIMIT 100;
@@ -414,7 +480,8 @@ These are alternatives for separate cloud deployments, not a recommendation to c
 |---|---|---|
 | Admin/non-admin login and membership | Distinct identities; ordinary user in verified group | Pending |
 | Warehouse access | SELECT 1 succeeds | Re-verify |
-| Managed storage/catalog creation | Synthetic tables created; admin reads all | Pending |
+| Managed storage/catalog creation | Four matching schemas and four populated tables per catalog; admin reads all | Re-verify |
+| Runtime service principal | Workspace USER assignment; job runs as intended principal, gold read succeeds, payroll denied | Workspace assignment reported; job test pending |
 | Negative baseline | Non-admin denied before grants | Pending |
 | Least-privilege grant | Gold daily read succeeds; raw/prod/create/write/grant denied | Pending |
 | Inheritance | Schema grant covers current/future tables; revoke removes only inherited path | Pending |
@@ -422,7 +489,7 @@ These are alternatives for separate cloud deployments, not a recommendation to c
 | Revocation | Gold read denied; warehouse still works | Pending |
 | Audit | UI evidence; relevant system records if available | Pending |
 
-Keep the synthetic objects for the next ABAC exercise: governed tags, row filtering, column masking and separate identity tests. Restore the direct daily SELECT only if the next exercise requires it. For cleanup after all labs, confirm the catalogs contain only your disposable objects, have no dependents and are not existing project catalogs. Then as owner drop each explicitly created lab table, schema and finally each empty lab catalog (avoid CASCADE). Stop or allow auto-stop of the lab warehouse; never delete shared compute.
+Keep the synthetic objects for the next ABAC exercise: governed tags, row filtering, column masking and separate identity tests. Restore the direct daily SELECT only if the next exercise requires it. For cleanup after all labs, confirm the catalogs contain only your disposable objects, have no dependents and are not existing project catalogs. Then as owner drop the four explicitly created tables (`bronze.transactions_raw`, `silver.transactions_clean`, `gold.daily_balances`, `restricted.payroll`) in each lab catalog, plus DEV-only temporary `gold.monthly_balances` and `gold.future_balances` if created. Drop the four empty schemas in each catalog and finally each empty lab catalog (avoid CASCADE). Do not drop automatically created system schemas; inspect other objects first. Remove only lab-specific job and temporary access assignments. Stop or allow auto-stop of the lab warehouse; never delete shared compute.
 
 **Rehearsal answer:** First I verify the user is synced from Entra and assigned to the correct workspace. Then I give the user access to the approved SQL warehouse, but that does not grant data access. In Unity Catalog I grant the approved group USE CATALOG, USE SCHEMA and SELECT on the required gold table. I validate with an ordinary user, including denied raw and production queries and write attempts. I can revoke access independently of compute and prove the change in audit/query history. The same UC model works on AWS and Azure; the cloud storage identity and classic/serverless network path are what differ.
 
@@ -436,4 +503,5 @@ Keep the synthetic objects for the next ABAC exercise: governed tags, row filter
 - [Audit system table](https://docs.databricks.com/aws/en/admin/system-tables/audit-logs) · [Query history system table](https://docs.databricks.com/aws/en/admin/system-tables/query-history)
 - [AWS object storage credential model](https://docs.databricks.com/aws/en/getting-started/starter-journey/access-your-data/cloud-object-storage/) · [AWS serverless networking](https://docs.databricks.com/aws/en/security/network/serverless-network-security)
 - [Azure managed identities for UC](https://learn.microsoft.com/en-us/azure/databricks/connect/unity-catalog/cloud-storage/azure-managed-identities) · [Azure serverless private connectivity](https://learn.microsoft.com/en-us/azure/databricks/security/network/serverless-network-security/serverless-private-link)
+- [MERGE SQL reference](https://docs.databricks.com/aws/en/sql/language-manual/delta-merge-into) · [Manage service principals](https://docs.databricks.com/aws/en/admin/users-groups/manage-service-principals) · [Service principal roles](https://docs.databricks.com/aws/en/security/auth/access-control/service-principal-acl) · [Job execution privileges](https://docs.databricks.com/aws/en/jobs/privileges)
 - [Next: official ABAC tutorial](https://docs.databricks.com/aws/en/data-governance/unity-catalog/abac/tutorial)
