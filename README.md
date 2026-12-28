@@ -61,6 +61,8 @@ These are original conceptual designs, not deployment screenshots or official ve
 
 ## Platform engineering implementation guides
 
+- [Lab 5A — Unity Catalog RBAC administration (AWS hands-on)](docs/databricks-unity-catalog-rbac-lab.md) — synthetic finance access request, non-admin grant/revoke tests, audit evidence and AWS/Azure/classic/serverless comparison.
+
 - [Account console and workspace lifecycle](docs/account-console-workspace-lifecycle.md) — first account admin, account configuration, workspace creation, operation and retirement.
 
 - [Enterprise platform implementation walkthrough](docs/enterprise-platform-implementation-walkthrough.md)
