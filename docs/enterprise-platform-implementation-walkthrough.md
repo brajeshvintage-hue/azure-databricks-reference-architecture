@@ -941,6 +941,8 @@ Use the [team onboarding guide](development-team-onboarding.md) for development,
 
 ### Lab 5 — Access Connector and Unity Catalog
 
+**Databricks administration track — [Lab 5A: Unity Catalog RBAC hands-on](databricks-unity-catalog-rbac-lab.md).** Practice on an existing AWS serverless workspace using synthetic finance data, group grants, admin/non-admin verification, revocation and audit evidence. No Azure storage or network deployment is needed. Includes a cloud and compute architecture nuance section for the later Azure build.
+
 [Unity Catalog administration runbook](account-console-workspace-lifecycle.md#8-unity-catalog-administration-regional-governance-and-storage) — regional metastores, default admin privileges, environment bindings, managed storage resolution and legacy Hive migration.
 
 #### ABAC — actual vendor UI, step by step
