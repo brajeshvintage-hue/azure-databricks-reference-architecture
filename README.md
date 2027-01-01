@@ -63,6 +63,8 @@ These are original conceptual designs, not deployment screenshots or official ve
 
 - [Lab 5A — Unity Catalog RBAC administration (AWS hands-on)](docs/databricks-unity-catalog-rbac-lab.md) — synthetic finance access request, non-admin grant/revoke tests, audit evidence and AWS/Azure/classic/serverless comparison.
 
+- [Lab 6 — Classic compute policies and serverless administration (AWS hands-on)](docs/databricks-compute-administration-lab.md) — non-admin policy enforcement, access modes, job run-as, serverless usage, SQL warehouses, cost evidence and cleanup.
+
 - [Account console and workspace lifecycle](docs/account-console-workspace-lifecycle.md) — first account admin, account configuration, workspace creation, operation and retirement.
 
 - [Enterprise platform implementation walkthrough](docs/enterprise-platform-implementation-walkthrough.md)
