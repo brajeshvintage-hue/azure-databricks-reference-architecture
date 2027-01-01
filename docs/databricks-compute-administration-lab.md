@@ -59,7 +59,11 @@ flowchart LR
 | Scheduled ETL | Serverless jobs where supported; otherwise classic jobs compute | Run-as, retry, timeout, isolation, runtime |
 | BI and SQL | Serverless SQL warehouse where approved; Pro/Classic if required | Size, concurrency, auto-stop, CAN USE |
 | ML, GPU or unsupported Standard APIs | Dedicated classic when justified and supported | Assigned principal, runtime, permitted accelerator, exception |
-| Repeated classic workloads with startup SLA | Consider an instance pool only after measuring startup delay | Idle instance spend, capacity, ACL, network |
+| Frequent classic jobs with strict startup SLA | Instance pool (warm VM nodes) if measured startup savings justify idle cloud costs | Minimum idle instances, maximum capacity, idle termination, pool ACLs, network and cloud VM costs |
+
+**Instance pools (warm nodes):** Classic clusters can acquire pre-provisioned VMs from a pool and return them when released. Idle pool instances incur Azure VM or AWS EC2 infrastructure charges, but no Databricks DBUs; normal applicable cloud and DBU charges apply while attached to active compute. For example, a classic ETL job running every 15 minutes may benefit from warm nodes if provisioning delay threatens its startup SLA. Measure startup latency with and without a pool, compare idle infrastructure cost against the SLA benefit, and configure minimum idle instances, maximum capacity and idle instance auto-termination accordingly. A pool with zero minimum idle instances does not guarantee warm capacity. Pools are optional for classic compute, not a serverless configuration. For this cost-sensitive lab, do not provision a pool by default.
+
+Official guidance: [Azure Databricks pools](https://learn.microsoft.com/en-us/azure/databricks/compute/pools) · [AWS Databricks pools](https://docs.databricks.com/aws/en/compute/pools).
 
 Classic AWS compute runs in the customer AWS compute environment; Azure classic compute runs in the customer's Azure networking/subscription architecture as configured. Serverless runs in a Databricks-managed compute plane. Private network reachability and authentication must be validated independently in each case.
 
