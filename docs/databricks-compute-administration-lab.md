@@ -1,16 +1,16 @@
 # Lab 6 — Classic compute policies and serverless administration
 
-**Track:** Databricks platform administration | **Hands-on:** existing AWS Databricks lab workspace | **Estimated time:** 90–150 minutes, excluding provisioning delays.
+**Track:** Databricks platform administration | **Hands-on:** existing AWS Databricks lab workspace | **Estimated time:** 2–3 hours active study plus asynchronous billing evidence. **Execution scope:** existing AWS serverless-only workspace; no infrastructure provisioning.
 
 [Platform implementation roadmap](enterprise-platform-implementation-walkthrough.md#lab-6--classic-compute-policies-and-serverless-usage) · [Lab 5A — Unity Catalog RBAC](databricks-unity-catalog-rbac-lab.md) · [Client connectivity — Lab 6A](databricks-client-connectivity-runbook.md)
 
-**Status:** instructions prepared; live implementation and acceptance checks pending. Lab 5A concepts were reviewed; its remaining live authorization evidence is not a prerequisite for policy design. Run any data-access tests only after the relevant grants have been verified.
+**Status:** classic hands-on DEFERRED; serverless procedures prepared, live execution and acceptance checks pending. Lab 5A concepts were reviewed; its remaining live authorization evidence is not a prerequisite for policy design. Run any data-access tests only after the relevant grants have been verified.
 
 ## 1. Enterprise support request
 
 Finance development engineers need interactive Spark compute; finance analysts need SQL; a finance processing job needs a stable non-human execution identity. As platform administrator, design a controlled compute service with an approved runtime, bounded capacity, individual data authorization, cost attribution and an operational support model.
 
-Do not create new cloud accounts or workspaces for this exercise. Use the existing non-production lab only. The `lab_finance_dev` catalog is synthetic; `lab_finance_prod` and the older `lab_finance_prd` are simulated production catalogs, not actual production workspaces. Do not change either production catalog. Names below are lab placeholders. Creating policies does not require starting a cluster, but cluster, warehouse and serverless execution may incur charges. Review estimated cost and stop resources when finished.
+Do not create cloud accounts, workspaces, VPCs/VNets, clusters, pools, endpoints, warehouses, storage or external locations for this exercise. Reuse the existing serverless warehouse and notebook compute; policy, unscheduled job, and alert/budget configuration are optional lab-only metadata changes, subject to cost and access approval. No automatic schedules by default. Use the existing non-production lab only. The `lab_finance_dev` catalog is synthetic; `lab_finance_prod` and the older `lab_finance_prd` are simulated production catalogs, not actual production workspaces. Do not change either production catalog. Names below are lab placeholders. Creating policies does not require starting a cluster, but cluster, warehouse and serverless execution may incur charges. Review estimated cost and stop resources when finished.
 
 ### Architecture and responsibility
 
@@ -48,7 +48,7 @@ flowchart LR
 1. As workspace admin, open Compute and inspect the available compute, Policies, SQL Warehouses and, if present, Pools screens.
 2. In Settings > Identity and access, verify that the lab engineer and analyst groups are workspace members; confirm the ordinary test user is not an admin. Review effective entitlements including inherited members and groups.
 3. Inspect any existing policies, especially Personal Compute and Unrestricted; record their grants. Do not modify a global default, broad users group or shared resource without isolating the effect.
-4. Check whether this AWS workspace supports classic compute, which node types are offered, and whether a supported LTS runtime is selectable. Some workspace configurations support serverless only. If classic compute is unavailable or cost approval is absent, complete the design and serverless sections; mark classic execution NOT RUN.
+4. The current lab workspace is AWS serverless-only. Do not try to enable classic, provision another workspace, or switch to Azure. Read sections 3–5 as design only; mark classic creation, enforcement and termination DEFERRED.
 5. Confirm a serverless notebook and SQL warehouse are available before using them. Check current feature/region eligibility and pricing. Never assume that Azure VM SKUs are valid AWS instance types.
 
 ### Select the right compute
@@ -68,6 +68,8 @@ Official guidance: [Azure Databricks pools](https://learn.microsoft.com/en-us/az
 Classic AWS compute runs in the customer AWS compute environment; Azure classic compute runs in the customer's Azure networking/subscription architecture as configured. Serverless runs in a Databricks-managed compute plane. Private network reachability and authentication must be validated independently in each case.
 
 ## 3. Exercise 6.A — build a DEV classic compute policy
+
+> **DEFERRED — design reference only.** The complete procedure below describes a future classic workspace. Do not execute any create, grant, launch or cleanup step in sections 3–5 in this lab.
 
 **Request:** allow development engineers to create one bounded interactive classic cluster each, without unrestricted cluster creation.
 
@@ -133,7 +135,7 @@ This is a lab policy baseline, not a hardened production policy. For the final e
 | Analyst without policy grant attempts classic creation | Lab policy unavailable, unless another independently granted policy allows compute |
 | Attach to another user's compute | Requires appropriate cluster ACL |
 
-Use UI inspection first; do not launch a second cluster just to demonstrate denial. If authorized, create one cluster, attach an isolated lab notebook and run a small test:
+Use UI inspection first; do not launch a second cluster just to demonstrate denial. In a future approved classic workspace only, create one cluster, attach an isolated lab notebook and run a small test:
 
 ```python
 spark.sql("SELECT current_user() AS executed_by, 1 AS health_check").show()
@@ -143,7 +145,59 @@ Capture policy name, selected runtime, access mode, autoscale bounds, effective 
 
 **Lifecycle:** changing policy rules does not necessarily update existing compute automatically. Review compliance and plan enforcement/restart; reducing the resource-count limit does not automatically terminate existing resources. Deleting a policy does not automatically terminate its governed clusters.
 
+
+### Additional bank/finance classic policy designs (offline)
+
+Use the four shipped policy families when the future classic workspace exists. In Compute > Policies > Create policy, select the family, inspect inherited settings, edit the overrides JSON, set resource count in Advanced options, save, grant CAN USE only to the indicated account group, and validate with a non-admin. The examples below are **family overrides**, not complete cluster configurations. Replace runtime and node placeholders with the supported cloud-specific IDs; preserve and review the family's required settings. Never remove or replace a shared existing policy by name.
+
+| Policy / family | Enterprise request | Control and rationale | Intended users / acceptance |
+|---|---|---|---|
+| FIN-PERSONAL / Personal Compute | Individual reconciliation notebook | Dedicated single-node baseline, short idle termination, tags, one resource per user | Approved individual developers; no multi-node selection |
+| FIN-SHARED / Shared Compute | Data engineering team collaborates on data quality | Standard mode, bounded autoscaling, approved non-ML LTS, short idle timeout | Development engineers; reject above 2 workers; per-user UC |
+| FIN-QUANT / Power User Compute | Actuarial modeling or risk team requires ML libraries or GPU | Dedicated, approved ML LTS / node types, bounded size, hourly DBU ceiling calibrated to SKU | Exception group, expiry and cost approval; not BI report consumers |
+| FIN-BATCH / Job Compute | End-of-day ledger processing | New job cluster, job-only, bounded workers and run-as identity, SLA/timeouts at job layer | Deployment and runtime roles separately; no all-purpose launch |
+| FIN-PIPELINE / custom (Lakeflow classic pipeline) | CDC / streaming ingestion | Pipeline-only policy, approved size and runtime controls supported for pipeline compute | Pipeline owner; test supported attributes in pipeline UI, not ordinary cluster form |
+
+Example overrides, **not to execute now**:
+
+```json
+{
+  "autotermination_minutes": {"type":"fixed","value":15,"hidden":true},
+  "custom_tags.cost_center": {"type":"fixed","value":"FIN-DEV"},
+  "custom_tags.team": {"type":"fixed","value":"finance-engineering"}
+}
+```
+Apply to Personal Compute while preserving single-node/dedicated constraints. Set max resources per user = 1. For Shared Compute use the complete section 3 baseline plus the cost_center tag above.
+
+```json
+{
+  "cluster_type": {"type":"fixed","value":"all-purpose"},
+  "data_security_mode": {"type":"fixed","value":"SINGLE_USER"},
+  "spark_version": {"type":"fixed","value":"<approved-ml-lts-id>"},
+  "node_type_id": {"type":"allowlist","values":["<approved-node-id>"],"defaultValue":"<approved-node-id>"},
+  "autotermination_minutes": {"type":"fixed","value":20},
+  "custom_tags.cost_center": {"type":"fixed","value":"FIN-RISK"}
+}
+```
+Power User: review inherited fixed/autoscale rules and cap both paths; add a `dbus_per_hour` range ceiling only after checking feasible configurations. It limits hourly DBUs, not total spend or wall-clock duration.
+
+```json
+{
+  "cluster_type": {"type":"fixed","value":"job"},
+  "spark_version": {"type":"fixed","value":"<approved-runtime-id>"},
+  "autoscale.min_workers": {"type":"fixed","value":1},
+  "autoscale.max_workers": {"type":"range","minValue":1,"maxValue":4,"defaultValue":2},
+  "num_workers": {"type":"forbidden"},
+  "custom_tags.cost_center": {"type":"fixed","value":"FIN-BATCH"}
+}
+```
+Job Compute: also constrain node type, driver and access mode after reviewing family defaults. Pipeline-only design uses the virtual `cluster_type` value `dlt` where supported; pipeline-managed settings are not necessarily editable by policies. Do not blindly copy job or interactive rules.
+
+Rule review: fixed/forbidden remove choices; allowlist/blocklist/regex/range constrain; unlimited with default is only a suggestion. A rule for `num_workers` alone does not bound `autoscale.max_workers`. Check both paths, library/init script permissions and inherited settings. Policy-level resource count is independent of node count. Admins/unrestricted creators can bypass normal policy selection: validate as a normal user. See [policy families](https://docs.databricks.com/aws/en/admin/clusters/policy-families), [definition](https://docs.databricks.com/aws/en/admin/clusters/policy-definition), [Personal Compute](https://docs.databricks.com/aws/en/admin/clusters/personal-compute).
+
 ## 4. Exercise 6.B — access modes and resource ACLs
+
+> **Classic ACL work deferred.** Only the independent SQL/UC checks can be performed now via section 7.
 
 On the created Standard compute, open its Permissions panel. Inspect CAN ATTACH TO, CAN RESTART and CAN MANAGE; grant only what an approved persona requires. The cluster owner/admin manages configuration; an engineer who collaborates on the cluster normally needs CAN ATTACH TO, not management.
 
@@ -165,105 +219,526 @@ Expected: identity query succeeds, gold read succeeds only with adequate USE CAT
 
 ## 5. Exercise 6.C — job compute and service principal
 
+> **Classic job compute deferred.** The job identity pattern is practiced with serverless in section 6.
+
 Create a separate design named `lab-finance-dev-job` using Job Compute family or custom rules: `cluster_type=job`, approved LTS and nodes, bounded workers, compatible UC access mode, required cost tags. Do not reuse the all-purpose policy or copy its idle-time rule blindly: job-created compute normally terminates after the job.
 
 - In the lab use an isolated DEV runtime service principal, not the simulated PROD identity. Ensure it has the workspace assignment, needed policy access and narrowly scoped UC grants. If selecting it as Run as, the configuring user needs appropriate Service Principal User delegation.
 - In Jobs & Pipelines, create a job with one notebook task and approved new job compute (or serverless in section 6). Choose the DEV principal in Run as; set a small timeout (e.g. 10 minutes) and no automatic retry for the simple exercise.
-- Run once only if cost is approved. Use the health-check notebook, check the actual execution identity and run result, record the run ID, confirm job compute shuts down after completion. Do not create or update business data.
+- In a future classic workspace, run once only if cost is approved. Use the health-check notebook, check the actual execution identity and run result, record the run ID, confirm job compute shuts down after completion. Do not create or update business data.
 - In an enterprise, a deployment principal creates/updates the job, a runtime principal executes it, and platform admins manage policies and ACLs. Grant each separately; do not give the runtime identity broad admin rights.
 
 ## 6. Exercise 6.D — serverless notebooks, jobs and spend attribution
 
-Serverless is not a classic cluster with an invisible VM selection form. Databricks manages infrastructure and scaling; the administrator governs supported features, data access, environment dependencies, outbound connectivity, workload controls and cost allocation.
+**Start here for hands-on.** Databricks manages the serverless compute plane. Classic policies do not apply to these resources. Existing AWS workspace only; use synthetic data, isolated metadata, explicit cost approval before starting any compute, no new infrastructure. Current workspace may not expose every feature; record NOT AVAILABLE rather than enabling unsupported tiers or previews.
 
-1. Workspace settings > Compute > Serverless usage policies > Manage > Create (if available).
-2. Create `lab-finance-dev-serverless`, limit availability to the lab workspace where supported, and set the same `bu`, `env` and `application` tags as section 3.
-3. In the policy Permissions tab grant User to the authorized lab group or runtime principal, and Manager only to delegated administrators. Verify workspace bindings.
-4. Open a notebook, choose Serverless in the compute selector, review Environment version and dependency configuration, select the correct usage policy if offered. A user with only one assigned policy may have it automatically applied to newly created supported resources; verify rather than assume.
-5. Run the health-check code and record identity and query performance. For a serverless job, configure the corresponding environment and supported task; select the correct usage policy and approved run-as identity. Check timeout, network connectivity and run results.
+### 6.D.1 — policy and control map
 
-**Usage policies are attribution tags, not a hard monetary cap or a general permission to use serverless.** Workspace users may have serverless notebook access by default; separate feature and workload controls apply. Budget alerts do not normally shut workloads down. Where approved and available, separately evaluate serverless compute rate limits for supported jobs/pipelines; these are workload scaling controls, not monthly spending limits. Do not enable preview features just for this lab.
+| Request | Control | Where | Accountable owner |
+|---|---|---|---|
+| Finance developers need notebooks | Workspace entitlement, notebook ACL, environment and UC grants | Workspace settings, notebook, Catalog | Platform / steward |
+| Finance overnight ledger refresh | Job ACL, service principal Run as, timeout, retries, concurrency, performance mode | Jobs & Pipelines | Workload owner |
+| Finance vs risk cost allocation | Serverless usage policy; job/pipeline tags; warehouse tags separately | Settings > Compute / workload details | Platform and FinOps |
+| Power BI month-end reporting | SQL access + warehouse CAN USE + UC grants + approved client identity/path | Warehouse, UC, Power BI | BI owner |
+| Spending exceeds approval | Scoped budget and scheduled SQL alerts; incident owner acts | Account Usage / SQL Alerts | FinOps |
+| Data cannot leave approved destinations | Context-based network policy, UC, secret and export settings | Account Security / workspace Settings | Security |
+| AI inference endpoint governance | Endpoint ACL, usage tracking, rate limits and data handling | Serving / AI Gateway if available | AI platform; design only |
 
-Classic DBR lifecycle and serverless environment versions are separate. Benchmark supported dependencies/runtime upgrades and Photon-compatible workloads before changing production defaults.
+### 6.D.2 — create serverless usage policies (attribution)
+
+Case: Retail Finance closes the ledger nightly; Risk Analytics uses ad hoc notebooks. Separate cost centers even when they share a workspace.
+
+| Name | Tags | User role | Manager role |
+|---|---|---|---|
+| lab-finance-dev-serverless | team=finance-engineering, cost_center=FIN-DEV, bu=finance, env=dev, application=compute-lab | designated engineering group, isolated DEV runtime SP | platform admin |
+| lab-risk-dev-serverless | team=risk-analytics, cost_center=RISK-DEV, bu=risk, env=dev, application=compute-lab | designated risk test group only (design if absent) | platform admin |
+
+1. Workspace username menu > Settings > Compute > Serverless usage policies > Manage > Create. Verify you have permission and the feature is available. This is a centrally managed tagging object; it is not Compute > Policies.
+2. Enter name and tags exactly as above; explicitly select the existing lab workspace (leaving workspace selection blank can apply across the account). Use generic tags only. Save.
+3. Open policy > Permissions > Grant access. Give User to the intended account group and, for jobs, the approved runtime identity as appropriate. Give Manager only to the policy operator. Review actual assignment and workspace availability.
+4. Sign in as the allowed non-admin, open a disposable notebook, choose Serverless and the intended policy. Inspect Environment version (client APIs and libraries, not a DBR picker). Do not install arbitrary packages. If there is a single assigned policy it can default for new resources; if multiple are available explicitly select the intended one (otherwise alphabetical default may apply).
+5. Existing notebooks/jobs/pipelines need explicit updates; historic billing is not retagged. Select the policy on the existing or lab-created unscheduled job in Job details, confirm the identity running it, and save. Do not edit a shared job.
+6. Run the health check below only if approved. For a job, record the run ID; after billing lands inspect tag coverage in section 8. A policy selected on the form is configuration evidence, not billing evidence. If the second group is absent, record design only; never broaden assignments to test.
+
+```python
+display(spark.sql("SELECT current_user() AS executed_by, 1 AS health_check"))
+```
+
+Expected negative case: risk-only user cannot select a Finance policy unless an inherited assignment exists. This is NOT a guarantee that the user cannot use serverless at all. A usage policy assigns attribution tags, not a monetary quota, data permission, network policy or compute creation gate. SQL warehouses have separate tags. Where supported, serverless workload scaling/rate-limit features are separate from budgets; review entitlement and documentation before proposing any change.
+
+### 6.D.3 — serverless job governance and controlled performance experiment
+
+Case: nightly reconciliation tolerates several minutes startup, whereas a close-critical report has a 2-minute target. Measure instead of assuming a cheaper SKU. Both performance modes bill under the same applicable SKU/rate; observed DBUs and duration can differ.
+
+1. Create a disposable Python notebook `finance_cost_probe` in an isolated personal/lab path on existing serverless compute. Paste only the cell below; no external calls or writes. No schedule. Skip if cost not approved.
+2. Jobs & Pipelines > Create job > one Notebook task, select Serverless, existing notebook and supported environment. Name `lab-finance-cost-probe`. Use approved isolated DEV service principal as Run as if available (workspace assignment and Service Principal User delegation necessary); if not, use your approved test user and mark production SP validation NOT RUN. Never use `sp-finance-prod-job` for the lab. Grant CAN VIEW to support where appropriate, CAN MANAGE RUN only to authorized operators, and CAN MANAGE to job maintainers; keep notebook edit rights narrow. A user triggering a job is not necessarily the execution identity.
+3. Select Finance usage policy and verify tags before both runs; keep tags and run-as fixed. Max concurrent runs 1, timeout 10 minutes, zero retries if supported, no schedule. Keep the same task, environment and input.
+4. Job details > Performance optimized off (Standard); save; Run now once. Record full job ID, Standard run ID, terminal result and timing. Wait for completion. Switch only performance mode to optimized and repeat once. Record second full run ID. No concurrent runs. If mode toggle absent, mark unavailable and use the hypothetical example below.
+5. Compare timeline and cost with section 8. Do not make a third run unless necessary and approved. If tags were not configured initially, a separate tagged verification run is acceptable; exclude it from mode comparison.
+
+```python
+from pyspark.sql import functions as F
+df = spark.range(1_000_000).select((F.col("id") % 100).alias("bucket"))
+result = df.groupBy("bucket").count().orderBy("bucket")
+display(result)
+assert result.agg(F.sum("count")).first()[0] == 1_000_000
+```
+
+The earlier study example observed Standard 238 s and optimized 98 s, saving 140 s (58.8% of Standard duration); costs were not captured. This is an observation from a demo, not your measured result or guaranteed SLA. Cold start, input/cache and contention can bias one pair; repeat alternating trials only with budget approval. Do not promise 70% savings. Standard launch may be slower; mode is per job or pipeline schedule, not a universal workspace default.
+
+Decision = cheapest successful mode within business SLA. Incremental cost per minute saved = (optimized list estimate − standard list estimate) / ((standard seconds − optimized seconds)/60), only if positive time savings and matched pricing. Keep unit and currency consistent. For scheduled jobs in production use service principal, environment/version management, bounded retries, timeout, notifications and job/UC ACL reviews; access to edit a privileged job or its notebook is a security-sensitive permission.
 
 ## 7. Exercise 6.E — SQL warehouse administration
 
-Use an existing disposable lab warehouse where possible; do not change a shared warehouse. If authorized, create `lab-finance-dev-sql` in SQL Warehouses, choose serverless if supported, the smallest appropriate available size, min 1/max 1 cluster for the initial test when configurable, and a short supported auto-stop. Use tags and verify estimated charges.
+### 7.1 — warehouse and access request: bank reporting / Power BI
 
-- Grant CAN USE to the finance analyst group, CAN MANAGE to authorized platform admins. CAN VIEW is the read-only monitoring option; CAN MONITOR also permits query execution. Do not reveal sensitive query history unnecessarily.
-- Test `SELECT 1`, then the already-authorized gold query; compare policy, warehouse ACL, SQL entitlement and UC grants. Stop the lab warehouse after testing.
-- A larger warehouse size helps resource-intensive individual queries; additional clusters primarily address concurrency. Review query profile and queue time before changing either.
-- Pro/Classic warehouses require classic capacity and network validation. Serverless requires its own supported network access path. SQL warehouses have sizing/ACL/tagging controls separate from classic compute policies.
+Reuse the existing `dev_engineering_wh` if it is still the isolated lab warehouse and you are authorized; otherwise select an already available approved warehouse. Do not create or resize a warehouse or stop a shared one. Observe the actual size, min/max clusters, auto-stop, tags, owner and state; design any change offline. If allowed to edit the isolated lab warehouse's tags/ACLs only, capture original settings and restore them after the exercise.
 
-## 8. Exercise 6.F — cost monitoring, operations and troubleshooting
+| Role | Warehouse ACL | UC permissions / other layer |
+|---|---|---|
+| Analyst / BI author | CAN USE | SQL access entitlement and narrow UC USE CATALOG, USE SCHEMA, SELECT on approved gold objects |
+| Dashboard-only consumer | Access to published artifact as applicable | Verify sharing and credential execution model; do not assume direct warehouse authorization |
+| Operations read-only | CAN VIEW | Monitoring without query execution; query history can contain sensitive metadata |
+| L2 SQL performance support | CAN MONITOR | Can execute queries and access monitoring; grant only if needed |
+| Platform owner | CAN MANAGE / owner | Configuration, lifecycle, ACL; does not automatically equal all data rights |
+| Other team | None | No warehouse access unless inherited elsewhere |
 
-Read-only query for an authorized billing/reporting principal; system tables and tags must be available. Filter the result to the authorized workspace using its known ID when the account contains other workspaces. Usage may arrive after a delay and corrections can be signed. DBUs are usage units, not dollars.
+1. Workspace > SQL Warehouses > select existing lab warehouse > overview; read type and state. Click kebab menu > Edit to inspect sizing and auto-stop (cancel without saving), and Permissions to inspect ACL. Document owner, direct/inherited grants. On a dedicated disposable lab warehouse, an authorized admin may grant CAN USE to the lab finance group and CAN VIEW to an isolated support group; grant CAN MONITOR only to an approved power support persona. No changes to broad default groups.
+2. Verify SQL access entitlement in workspace Settings > Identity and access > Groups/users. As ordinary analyst, use SQL Editor, select the warehouse and run the first query; this may start the existing warehouse and incur charges. As the steward-approved analyst verify gold access separately using existing synthetic data. Run the negative test separately to preserve errors as evidence. If Lab 5A grants not completed, expect denial / NOT RUN rather than opening production or broad access.
 
 ```sql
-SELECT usage_date,
-       workspace_id,
-       sku_name,
-       coalesce(custom_tags['env'], 'unallocated') AS env,
-       coalesce(custom_tags['application'], 'unallocated') AS application,
-       SUM(usage_quantity) AS dbus
-FROM system.billing.usage
-WHERE usage_date >= date_sub(current_date(), 7)
-  AND usage_unit = 'DBU'
-  AND custom_tags['application'] = 'compute-lab'
-GROUP BY 1, 2, 3, 4, 5
-ORDER BY usage_date DESC, dbus DESC;
+SELECT current_user() AS principal, 1 AS warehouse_health;
+-- Only if the existing synthetic table and intended grant are verified:
+SELECT COUNT(*) AS balance_rows FROM lab_finance_dev.gold.daily_balances;
+-- Expected denial if this persona lacks SELECT; run separately:
+SELECT COUNT(*) FROM lab_finance_dev.restricted.payroll;
 ```
 
-Inspect unmatched/untagged usage separately so missing cost allocation is not hidden. Join approved list-price data when estimating cost; reconcile actual invoices. Classic AWS EC2 or Azure VM, disk, network and storage charges must be considered separately from Databricks DBUs without double counting.
+3. As support-only persona check monitoring can be viewed but query execution fails with CAN VIEW absent other grants. As an unauthorized persona verify the warehouse is not selectable/usable. An admin session is not a valid negative test.
+4. For Power BI Desktop, warehouse > Connection details > copy server hostname and HTTP path to Azure Databricks/Databricks connector as appropriate for cloud, use approved OAuth authentication and Import/DirectQuery. Same connection-path concept for Serverless and Pro. End-to-end identity differs between Desktop, service refresh and DirectQuery SSO; test the actual service identity, warehouse and UC grants. No actual Power BI connection or network configuration in this lab. See [client connectivity](databricks-client-connectivity-runbook.md).
+5. Record redacted ACL, permission outcome and query timing. Check warehouse monitoring, queue, query profile and Query History. Stop only the isolated warehouse you started if approved, never shared compute.
 
-| Support ticket | First checks |
-|---|---|
-| Engineer cannot create compute | Workspace assignment, effective entitlements, policy CAN USE, compute type and quota |
-| Cluster stuck pending or terminated | Events, node type availability, cloud vCPU/service quotas, subnet/IP headroom, bootstrap/network/DNS and IAM |
-| Policy rejects settings | Effective JSON, fixed/allowlist/range rules, family inheritance, DBU and per-user limits |
-| Cannot attach notebook | Cluster state, ACL, Standard/Dedicated assignment, workspace access |
-| Library installation fails | Runtime compatibility, policy-controlled libraries, approved package egress and allowlists |
-| SQL warehouse query fails | SQL access, CAN USE, warehouse state, network path, UC privileges |
-| Job runs as wrong identity or fails | Run as, service principal assignment/delegation, job permissions, policy and UC grants |
-| Serverless cannot reach data source | Supported network path/endpoint rules, egress controls and data credential; classic spoke routes do not govern serverless |
-| Unexpected cost spike | Tags, billing usage, cluster idle time, job retries, warehouse queue/scale and query history; coordinate before changing resources |
+### 7.2 — capacity and cost decision (recovered synthetic exercise)
 
-**Cloud comparison:** classic AWS uses AWS instance types, VPC connectivity and AWS IAM where needed; classic Azure uses Azure VM SKUs, VNet connectivity, NSGs/UDRs/Firewall and Azure identities where applicable. Govern UC data separately via credentials/external locations. Serverless private connectivity requires the applicable network connectivity configuration or supported endpoint/egress controls for the cloud; do not assume a classic private link or VNet/VPC configuration is inherited.
+Finance must finish a burst of 12 equal requests within 360 seconds and spend at most 30 fictional credits. Each slot executes one request at a time; all become ready after startup; rounds do not overlap; round partial minutes up. These are **simulated** assumptions, not Databricks rates or actual warehouse slots. Run locally or reason on paper.
+
+```python
+from math import ceil
+for option, slots, wave, startup, rate in [
+    ("A",4,110,60,3), ("B",8,110,60,6), ("C",4,80,60,7)
+]:
+    waves = ceil(12/slots)
+    elapsed = startup + waves*wave
+    credits = ceil(elapsed/60)*rate
+    print(option, waves, elapsed, credits, elapsed <= 360, credits <= 30)
+```
+
+| Option | Waves | Elapsed | Credits | Decision |
+|---|---:|---:|---:|---|
+| A baseline | 3 | 390 s | 21 | Miss SLA |
+| B more concurrency | 2 | 280 s | 30 | Pass both; no budget headroom |
+| C faster individual execution | 3 | 300 s | 35 | Over budget |
+
+Quarter end extension: 17 requests, startup 90 s: A needs 5 waves, 640 s, 33 credits; B 3 waves, 420 s, 42 credits; C 5 waves, 490 s, 63 credits. All fail; do not automatically resize. High queue with stable execution suggests examining horizontal scaling; slow queries with low queue suggest query plan/data layout, then size. Check actual startup, capacity and execution metrics separately. A warehouse with rapid startup may benefit from short auto-stop, but frequent BI polling/alerts may keep restarting or preventing idle stop. Example recommendation for an isolated future warehouse: 2X-Small or Small, min 1/max 1 initially, 5–10 minute serverless auto-stop where supported; increase only after measurements. Pro/Classic compute and cloud network requirements are design-only in this AWS serverless lab.
+
+### 7.3 — read-only SDK inventory (optional)
+
+Adapted from the recovered compute inventory cell; no shared config, hardcoded workspace address, stored secret or API mutation. Run only with existing authenticated workspace context and approval. Do not expose identifiers or names publicly. Use the UI if SDK auth is not configured.
+
+```python
+from databricks.sdk import WorkspaceClient
+w = WorkspaceClient()
+for x in w.warehouses.list():
+    # Local inspection only; retain only relevant isolated lab settings.
+    print(x.name, x.cluster_size, x.enable_serverless_compute,
+          x.auto_stop_mins, x.min_num_clusters, x.max_num_clusters, x.state)
+```
+
+Do not call cluster/pool creation APIs or replace default policies. The archived SDK cells are not part of the live exercise.
+
+## 8. Exercise 6.F — cost monitoring, security and operational governance
+
+### 8.1 — budget alert process (no infrastructure)
+
+Finance wants early notification at 50%, 75%, 90% and 100% of an illustrative USD 100 monthly lab budget. A budget is portfolio monitoring, not a workload admission control.
+
+1. Account console > Usage > Budgets > Create budget (account admin; workspace admins may have scoped Governance Hub options).
+2. Name `lab-finance-dev-monthly`; Resource types = All; explicitly select only the existing lab workspace. Keep tags unfiltered for total workspace spend; otherwise unallocated usage disappears. For a separate Finance-only budget, use cost_center=FIN-DEV and the same workspace; label overlapping budgets, do not sum them.
+3. Add four unique USD amounts: 50, 75, 90, 100. Select approved test recipients or webhook only with consent; no external destination creation. Review email/webhook scope and save only if authorized. For delegated FinOps give Budget Viewer, or Budget Manager if responsible for edits, using supported roles.
+4. Verify dashboard scope, currency, thresholds and recipients; do not run compute merely to exceed a threshold. Notification delivery may lag up to 24 hours. Record delivery NOT TESTED if no legitimate crossing.
+5. 50: owner checks trends; 75: investigate untagged/retries/idle time; 90: escalate to platform lead and business owner, defer noncritical runs with approval; 100: incident decision on authorized job cancellation/schedule pause, not automatic stop. Do not change unrelated workloads. Budgets use list-price estimates (including applicable add-ons); discounts, credits and actual cloud/invoice charges differ. Product-specific Unity Gateway blocking is a different scope, not a general workspace-budget cap.
+
+### 8.2 — data access and price-cardinality gate
+
+Use an already approved analyst SQL warehouse or serverless notebook. System tables can be account-wide and sensitive: authorized billing/reporting identity only. Query only the existing workspace, AWS, and narrow dates. Do not grant account-wide raw system tables to ordinary finance users simply for this exercise. If missing tables/columns, check Catalog > system and documented setup with admin; do not enable features or create persistent tables here. Set SQL named parameters `workspace_id` (full ID as string), `job_id`, `standard_run_id`, `optimized_run_id` (full IDs). Run `DESCRIBE TABLE` for schema checks if needed. For notebook use SQL parameter widgets or replace placeholders locally; never publish credentials or identifiers. Each query can consume compute.
+
+Before pricing, check whether each signed usage record matches one rate at its usage end time. If any anomaly appears, hold the estimate, not just drop bad rows. Pricing may change across time; do not join on SKU alone.
+
+```sql
+WITH matches AS (
+  SELECT u.record_id, COUNT(p.price_start_time) AS price_matches,
+         COUNT(p.pricing.effective_list.default) AS nonnull_prices
+  FROM system.billing.usage u
+  LEFT JOIN system.billing.list_prices p
+    ON u.account_id = p.account_id AND u.cloud = p.cloud
+   AND u.sku_name = p.sku_name AND u.usage_unit = p.usage_unit
+   AND u.usage_end_time >= p.price_start_time
+   AND (p.price_end_time IS NULL OR u.usage_end_time < p.price_end_time)
+  WHERE u.workspace_id = :workspace_id AND u.cloud = 'AWS'
+    AND u.usage_date >= date_sub(current_date(), 30)
+    AND u.usage_unit = 'DBU'
+  GROUP BY u.record_id
+)
+SELECT price_matches, nonnull_prices, COUNT(*) AS records
+FROM matches
+GROUP BY price_matches, nonnull_prices;
+```
+
+Only (1,1) should appear; no rows means no billing evidence yet. Verify record uniqueness and check exact dates if records are incomplete; re-run before publication. Price by applicable account, cloud, SKU/unit and effective time interval; use signed corrections (original, retraction, restatement). DBUs are not dollars, and never aggregate DBUs with GB or token units. Never round intermediate usage amounts prematurely.
+
+### Signed billing exercise (recovered synthetic code)
+
+Reconcile B7 only; X9 is another run. Units are fictional and cents are not actual Databricks pricing.
+
+```python
+events = [('B7',10,20),('B7',10,-20),('B7',10,12),
+          ('B7',30,18),('X9',40,90)]
+for mode in ('positive only','signed'):
+    cents = sum(q*(30 if minute < 30 else 50)
+                for run,minute,q in events
+                if run == 'B7' and (mode == 'signed' or q > 0))
+    print(mode, cents, 'cents; over by', max(0,cents-1200))
+```
+
+Expected positive-only 1,860 cents (660 above threshold), signed 1,260 cents (60 above). The omitted −20 credit is 600 cents. At minute 30 the rate changes. If a second rate overlaps minute 30, withhold publication; pricing owner resolves ambiguity. Audit evidence of a tag edit or warehouse start alone does not prove causation or attribution.
+
+### 8.3 — compare run durations
+
+```sql
+SELECT
+  workspace_id, job_id, run_id,
+  CASE WHEN run_id = :standard_run_id THEN 'STANDARD'
+       WHEN run_id = :optimized_run_id THEN 'PERFORMANCE_OPTIMIZED' END AS expected_mode,
+  MIN(period_start_time) AS started_at,
+  MAX(period_end_time) AS ended_at,
+  TIMESTAMPDIFF(SECOND, MIN(period_start_time), MAX(period_end_time)) AS elapsed_seconds
+FROM system.lakeflow.job_run_timeline
+WHERE workspace_id = :workspace_id
+  AND job_id = :job_id
+  AND run_id IN (:standard_run_id, :optimized_run_id)
+GROUP BY workspace_id, job_id, run_id
+ORDER BY started_at;
+```
+
+Timeline rows can be sliced into hourly periods; aggregate by run rather than treating each slice as a distinct run. Verify terminal success from the job UI or final non-null timeline result_state before comparing. The timeline may not yet contain a recent run.
+
+
+### 8.4 — billing evidence: actual mode, DBUs and list-price estimate
+
+First run the price-cardinality gate in section 8.2. Create a session-local view for reuse only when every included record has exactly one effective non-null list price. Keep signed corrections (retractions and restatements) in usage totals. Join time-effective matching prices instead of hardcoding a DBU rate. Filter to DBU usage for this comparison; other usage units require separate reporting. Missing price joins remain visible.
+
+```sql
+CREATE OR REPLACE TEMP VIEW lab_priced_dbu_usage AS
+SELECT
+  u.workspace_id,
+  u.usage_date,
+  u.usage_metadata.job_id AS job_id,
+  u.usage_metadata.job_run_id AS run_id,
+  u.identity_metadata.run_as AS run_as,
+  u.billing_origin_product AS product,
+  u.product_features.performance_target AS performance_target,
+  u.product_features.is_serverless AS is_serverless,
+  u.custom_tags,
+  u.sku_name,
+  u.usage_quantity AS dbus,
+  p.currency_code,
+  p.pricing.effective_list.default AS unit_list_price,
+  u.usage_quantity * p.pricing.effective_list.default AS estimated_cost
+FROM system.billing.usage u
+LEFT JOIN system.billing.list_prices p
+  ON u.account_id = p.account_id
+ AND u.cloud = p.cloud
+ AND u.sku_name = p.sku_name
+ AND u.usage_unit = p.usage_unit
+ AND u.usage_end_time >= p.price_start_time
+ AND (p.price_end_time IS NULL OR u.usage_end_time < p.price_end_time)
+WHERE u.workspace_id = :workspace_id
+  AND u.cloud = 'AWS'
+  AND u.usage_date >= date_sub(current_date(), 30)
+  AND u.usage_unit = 'DBU';
+```
+
+Run the view and subsequent queries in the same supported session, not separate SQL editor sessions. If temporary views or parameters in view definitions are unsupported, replace `:workspace_id` with your approved full quoted workspace ID locally or use this SELECT as a CTE for each query. Restrict report range to the intended billing window.
+
+```sql
+SELECT job_id, run_id, performance_target, currency_code,
+       SUM(dbus) AS total_dbus,
+       ROUND(SUM(estimated_cost), 4) AS estimated_list_cost,
+       COUNT_IF(unit_list_price IS NULL) AS unpriced_records
+FROM lab_priced_dbu_usage
+WHERE job_id = :job_id
+  AND run_id IN (:standard_run_id, :optimized_run_id)
+  AND product = 'JOBS'
+  AND is_serverless = true
+GROUP BY job_id, run_id, performance_target, currency_code
+ORDER BY run_id, currency_code;
+```
+
+Expect billing for exactly both intended runs and the mode corresponding to each. If there are missing price rows or multiple currencies, do not report an incomplete cost as final or add unlike currencies. List prices do not include all costs and can differ from negotiated invoice rates.
+
+### 8.5 — chargeback hygiene by team and product
+
+```sql
+SELECT COALESCE(NULLIF(TRIM(custom_tags['team']), ''), 'UNTAGGED') AS team,
+       product, currency_code,
+       SUM(dbus) AS total_dbus,
+       ROUND(SUM(estimated_cost), 4) AS estimated_list_cost,
+       COUNT_IF(unit_list_price IS NULL) AS unpriced_records
+FROM lab_priced_dbu_usage
+GROUP BY 1, 2, 3
+ORDER BY estimated_list_cost DESC NULLS LAST;
+```
+
+```sql
+SELECT currency_code,
+       ROUND(SUM(estimated_cost), 4) AS priced_cost,
+       ROUND(SUM(CASE WHEN NULLIF(TRIM(custom_tags['team']), '') IS NULL
+                      THEN estimated_cost ELSE 0 END), 4) AS untagged_priced_cost,
+       ROUND(100 * TRY_DIVIDE(
+         SUM(CASE WHEN NULLIF(TRIM(custom_tags['team']), '') IS NULL
+                  THEN estimated_cost ELSE 0 END),
+         SUM(estimated_cost)), 2) AS untagged_cost_pct,
+       COUNT_IF(unit_list_price IS NULL) AS unpriced_records
+FROM lab_priced_dbu_usage
+GROUP BY currency_code;
+```
+
+Untagged usage must remain visible; the earlier demo did not record exact amounts. Untagged is an ownership-remediation queue, not proof that a specific team owns the usage. This is a 30-day DBU-only workspace view, not complete account chargeback. Add cost_center, env and product in separate reconciliation queries; preserve missing categories. Inspect non-DBU usage separately; investigate shared-service costs with a defined allocation method.
+
+
+### 8.6 — combine run, cost and tagging evidence
+
+```sql
+WITH runs AS (
+  SELECT workspace_id, job_id, run_id,
+         MIN(period_start_time) AS started_at,
+         TIMESTAMPDIFF(SECOND, MIN(period_start_time), MAX(period_end_time)) AS elapsed_seconds
+  FROM system.lakeflow.job_run_timeline
+  WHERE workspace_id = :workspace_id AND job_id = :job_id
+    AND run_id IN (:standard_run_id, :optimized_run_id)
+  GROUP BY workspace_id, job_id, run_id
+), costs AS (
+  SELECT workspace_id, job_id, run_id, performance_target, currency_code,
+         SUM(dbus) AS total_dbus,
+         SUM(estimated_cost) AS estimated_list_cost,
+         SUM(CASE WHEN NULLIF(TRIM(custom_tags['team']), '') IS NULL
+                  THEN estimated_cost ELSE 0 END) AS untagged_priced_cost,
+         COUNT(*) AS billing_records,
+         COUNT_IF(unit_list_price IS NULL) AS unpriced_records
+  FROM lab_priced_dbu_usage
+  WHERE job_id = :job_id AND run_id IN (:standard_run_id, :optimized_run_id)
+    AND product = 'JOBS' AND is_serverless = true
+  GROUP BY workspace_id, job_id, run_id, performance_target, currency_code
+)
+SELECT r.run_id,
+       CASE WHEN r.run_id = :standard_run_id THEN 'STANDARD'
+            ELSE 'PERFORMANCE_OPTIMIZED' END AS expected_mode,
+       c.performance_target AS billing_mode,
+       r.started_at, r.elapsed_seconds,
+       c.total_dbus, c.currency_code,
+       ROUND(c.estimated_list_cost, 4) AS estimated_list_cost,
+       ROUND(c.untagged_priced_cost, 4) AS untagged_priced_cost,
+       CASE WHEN c.billing_records IS NULL THEN 'PENDING_BILLING'
+            WHEN c.unpriced_records > 0 THEN 'INCOMPLETE_PRICING'
+            WHEN c.performance_target IS NULL THEN 'MISSING_MODE'
+            WHEN c.performance_target <>
+                 CASE WHEN r.run_id = :standard_run_id THEN 'STANDARD'
+                      ELSE 'PERFORMANCE_OPTIMIZED' END THEN 'MODE_MISMATCH'
+            ELSE 'BILLING_PRESENT' END AS evidence_status
+FROM runs r
+LEFT JOIN costs c ON r.workspace_id = c.workspace_id
+ AND r.job_id = c.job_id AND r.run_id = c.run_id
+ORDER BY r.started_at;
+```
+
+Run-level results can have multiple rows if there are differing modes or currencies; investigate before aggregating. A missing run timeline row means execution evidence is unavailable, not zero seconds. Compare exactly two successful job runs. Section 8.5 separately covers the workspace tag-quality view. Check tag propagation for the comparison runs or, if necessary, the additional tagged verification run. Verify the actual expected values, not just non-null tags.
+
+```sql
+SELECT job_id, run_id, custom_tags['team'] AS team,
+       custom_tags['cost_center'] AS cost_center,
+       custom_tags['env'] AS env, SUM(dbus) AS dbus
+FROM lab_priced_dbu_usage
+WHERE job_id = :job_id
+  AND run_id IN (:standard_run_id, :optimized_run_id)
+  AND product = 'JOBS' AND is_serverless = true
+GROUP BY 1,2,3,4;
+```
+
+Expected team=finance-engineering, cost_center=FIN-DEV, env=dev for both runs. Any missing/wrong tag is a remediation action. If using a separate verification run, substitute that run ID locally. 
+
+
+### 8.7 — SQL warehouse monitoring: queue vs execution and failures
+
+The recovered inventory/query-history exercise is scoped to the lab workspace and one warehouse ID. Query History can contain SQL text, actors and parameters; do not export raw data. Account access can include multiple workspaces. Use aggregate operational statistics rather than exposing query text.
+
+```sql
+SELECT compute.warehouse_id AS warehouse_id, execution_status,
+       COUNT(*) AS queries,
+       ROUND(percentile_approx(total_duration_ms, 0.95)/1000, 2) AS p95_total_s,
+       ROUND(percentile_approx(waiting_at_capacity_duration_ms, 0.95)/1000, 2) AS p95_queue_s,
+       ROUND(percentile_approx(waiting_for_compute_duration_ms, 0.95)/1000, 2) AS p95_startup_s,
+       ROUND(percentile_approx(execution_duration_ms, 0.95)/1000, 2) AS p95_execution_s
+FROM system.query.history
+WHERE workspace_id = :workspace_id
+  AND compute.warehouse_id = :warehouse_id
+  AND start_time >= current_timestamp() - INTERVAL 7 DAYS
+GROUP BY 1,2
+ORDER BY queries DESC;
+```
+
+Compare equivalent workload windows and successful queries; inspect failures separately. Missing metrics are unknown, not zero. P95s are separate distributions and not additive. In monitoring UI compare scaling events, active vs queued queries and startup; to investigate idle fraction use warehouse events/uptime windows and query activity aligned on warehouse and time, not the latest config row alone. Warehouse changes are offline recommendations in this lab.
+
+### 8.8 — scheduled anomaly alert and dashboard (optional lab configuration)
+
+Case: yesterday's serverless DBUs for this workspace are at least twice the preceding 7 complete day's average. Do not mix usage units or treat missing delivery as zero. Set the approved workspace literal in the alert query locally (no interactive parameters in a scheduled alert unless supported). This query returns one row: 1 = investigate anomaly, 0 = below threshold, NULL = insufficient data. Days with no DBU rows are treated as unknown until a billing delivery/zero-spend check confirms otherwise.
+
+```sql
+WITH daily AS (
+  SELECT usage_date, SUM(usage_quantity) AS dbus
+  FROM system.billing.usage
+  WHERE workspace_id = :workspace_id AND cloud = 'AWS'
+    AND product_features.is_serverless = true AND usage_unit = 'DBU'
+    AND usage_date BETWEEN date_sub(current_date(),8) AND date_sub(current_date(),1)
+  GROUP BY usage_date
+), stats AS (
+  SELECT MAX(CASE WHEN usage_date = date_sub(current_date(),1) THEN dbus END) AS yesterday,
+         AVG(CASE WHEN usage_date < date_sub(current_date(),1) THEN dbus END) AS baseline,
+         COUNT_IF(usage_date < date_sub(current_date(),1)) AS baseline_days
+  FROM daily
+)
+SELECT yesterday, baseline, baseline_days,
+       CASE WHEN baseline_days <> 7 OR yesterday IS NULL OR baseline <= 0 THEN NULL
+            WHEN yesterday >= 2*baseline THEN 1 ELSE 0 END AS anomaly
+FROM stats;
+```
+
+1. SQL Editor run once with authorized workspace scope; verify window/time zone, billing freshness and correction delivery. No historical rows is not a pass.
+2. Alerts > Create Alert > paste query, choose existing approved warehouse, select first value of `anomaly` equals 1. Check Test condition; for a dry test use `SELECT 1 AS anomaly` in a disposable unscheduled test, then restore the real query. If NULL/no data, route as separate telemetry-health finding.
+3. In a real deployment schedule daily after the billing ingestion window, use approved notifications, check execution identity and permissions, avoid sensitive output. In this lab leave schedule off unless explicitly approved; regular schedules can incur charges. It is possible to design a faster operational alert for audit events with overlap/deduplication, but billing data is not realtime.
+4. Validate trigger and non-trigger using synthetic inputs; verify evaluation history and recipient only if tested. Record alerts disabled after lab. FinOps reviews anomaly and budget separately.
+5. Design an AI/BI dashboard (no persistent table creation) from scoped daily/product/cost-center aggregates and month-to-date estimated cost, with explicit untagged and incomplete-price indicators. Share aggregate data with controllers, not actor-level records. For production use an approved governed reporting dataset, freshness and access controls.
+
+### 8.9 — audit and security governance
+
+Case: a support engineer reports finance report stale after a configuration change; Security asks who changed permissions and whether an unauthorized reader gained access. Collect scoped evidence before changing settings. Use account admin and Security owner for account policy; workspace admins for workspace settings; data steward for UC. No real network changes, credential creation, global toggles or IP allowlists in this exercise.
+
+**Audit discovery** — check known local events and action names first. Audit schema uses `response.statusCode` (not `status_code`). System table events can lag or be region-scoped. Account-level events can have workspace_id=0; account admin must use approved separate query and target-object filtering, never expose all account activity to the lab user.
+
+```sql
+SELECT service_name, action_name, COUNT(*) AS events,
+       COUNT_IF(response.statusCode >= 400) AS failed
+FROM system.access.audit
+WHERE workspace_id = :workspace_id
+  AND event_date >= date_sub(current_date(),7)
+GROUP BY 1,2
+ORDER BY events DESC LIMIT 25;
+```
+
+```sql
+SELECT event_time, service_name, action_name, user_identity.email AS actor,
+       request_id, response.statusCode AS status_code
+FROM system.access.audit
+WHERE workspace_id = :workspace_id
+  AND event_date >= date_sub(current_date(),7)
+  AND (
+    lower(action_name) RLIKE 'permission|acl|grant|revoke|policy'
+    OR (service_name = 'workspace' AND action_name = 'workspaceConfKeys')
+  )
+ORDER BY event_time DESC LIMIT 100;
+```
+
+The discovery regex is intentionally broad, not a complete detection rule. Verify matching service/action in current [audit event reference](https://docs.databricks.com/aws/en/admin/account-settings/audit-logs) and correlate target ID, request ID, approved ticket, actor and status locally; avoid raw request_params or query text in shared evidence. To detect unexpected admin grants use the exact observed admin-grant action(s), a rolling time window and an allowlist of approved changes, with alert overlap and request/event ID deduplication. Test with an existing approved event or a synthetic row, never grant admin merely to generate an alert. A successful audit API response is not proof that unauthorized access occurred; verify effective ACL and negative test. If no data arrives mark pending, check region and retention.
+
+| Control / where to inspect | Enterprise design | Evidence / caution |
+|---|---|---|
+| Account console > Security > network policies | Restrict outbound serverless destinations to approved UC locations and permitted FQDN/S3; simulate dry run before enforcement (Enterprise tier); ingress controlled separately | Inspect existence, binding, effective defaults; do not create/apply policy, network endpoints or private connectivity here |
+| Workspace Settings > Compute / security | User isolation on classic (deferred); no insecure shared clusters; review shell/DBFS/export controls where applicable | Observe only; serverless has different feature support; no disabling shared workspace features |
+| Workspace Settings > Advanced > Verbose audit logs | Security-approved metadata/command audit with controlled retention | Verify status, test harmless existing notebook command only if already enabled; command text availability varies by surface/redaction; do not expose it |
+| Account-level RestrictWorkspaceAdmins | Consider status RESTRICT_TOKENS_AND_JOB_RUN_AS and separate disable_gov_tag_creation=true for governance separation | Observe existing account/workspace configuration if permitted. No change; restricts impersonation/token actions but does not remove all job ACL privileges |
+| Job ACL and notebook permissions | Deployment principal separate from runtime; approved operators may run, only maintainers edit; narrow outputs | Verify Run as and ACL; no prod SP/token operations |
+| UC ownership, grants, governed tags/ABAC | Governance steward owns classification; authorized policies enforce masks/row filters; finance analyst gold only, payroll restricted | Use positive/negative tests section 7, not labels alone; no grants to broad groups |
+| Secret access and exports | Prefer workload OAuth/federation and narrow credential scope; avoid printing secrets; review result/download/export posture | Never read secret values or mint tokens in this lab; no broad admin grants |
+
+**Incident simulation: finance daily balances stale.** Analyst signs in 08:10, refresh has transport timeout at 08:11, at 08:20 the refresh principal can read and a guest receives explicit authorization denial. Dashboard nevertheless shows yesterday's date rather than today's close. Sign-in only confirms client ingress; timeout is no evidence of permission denial; successful refresh storage read is not proof that report is current. Hold release, route transport issue to network owner, identity/grant failure to IAM/steward, stale report to engineering. Verify current business date, authorized read and denied unauthorized read before reopening; no public fallback. Record UTC, generic actor, result class and ticket only. In AWS, serverless managed connectivity / context-based egress differs from classic AWS VPC/IAM; Azure serverless NCC and ADLS access connector/private endpoints are a later architecture lab, not configured here.
+
+**Governance / DR tabletop (no failover).** Certified balance manifest A=20, B=30, C=50. Recovered copy A=20, B=30, B=50 has three rows totaling 100 but wrong identities. Compare exact sorted pairs, uniqueness, data watermark, one active writer and positive/negative access checks; do not reopen because totals match. A valid 09:50 recovery point for a 10:00 failure leaves a ten-minute gap; RTO ends at safe business acceptance, not workspace ready. No restore/clone or production catalog change.
+
+### 8.10 — model serving and AI cost controls (optional design only)
+
+Recovered compute material also covers endpoint administration. Bank fraud scoring may have a serving endpoint; conversational analytics may use foundation models. Do not provision or query a model in the current lab. If already authorized, inspect Serving > existing endpoint > Permissions, metrics and AI Gateway / Unity Gateway controls where applicable. Distinguish endpoint CAN QUERY, CAN VIEW, CAN MANAGE from SQL warehouse permissions; built-in models may use UC privileges or gateway policies depending on surface. Track request errors, latency, tokens and rate limits, review usage tracking and inference-table privacy; inference tables can contain sensitive payloads. A rate limit is not a monthly budget and scale-to-zero can add cold-start latency. Do not change defaults. Optional billing read (same approved workspace scope):
+
+```sql
+SELECT COALESCE(usage_metadata.endpoint_name,'unallocated') AS endpoint,
+       sku_name, usage_unit, SUM(usage_quantity) AS usage
+FROM system.billing.usage
+WHERE workspace_id = :workspace_id AND cloud = 'AWS'
+  AND usage_date >= date_sub(current_date(),7)
+  AND billing_origin_product = 'MODEL_SERVING'
+GROUP BY 1,2,3;
+```
+
+No rows may simply mean no serving usage. Keep each unit separate. No AI endpoints, credentials, inference tables or traffic are created by this lab.
 
 ## 9. Acceptance evidence and cleanup
 
-| Evidence | Status |
-|---|---|
-| Available compute types, policies, entitlement paths and cost constraints | Pending |
-| Classic policy definition saved, bounded settings confirmed | Pending / NOT RUN if classic unavailable |
-| Non-admin engineer policy creation/denial and ACL checks | Pending |
-| Standard identity and UC tests, where prerequisites met | Pending |
-| Job run-as and termination evidence | Pending |
-| Serverless usage policy and workload attribution | Pending |
-| SQL warehouse authorization, size and auto-stop | Pending |
-| Billing/monitoring evidence and cleanup | Pending |
+| Control / exercise | Expected evidence | Status at authoring |
+|---|---|---|
+| Preflight | Existing AWS serverless-only workspace; no new infra | Confirm locally |
+| Classic policy families, ACLs, pools | Reviewed design, no launch or provisioning | DEFERRED |
+| Identity & notebook | Non-admin current_user, intended entitlement and policy assignment | NOT RUN |
+| Serverless job | Two successful equivalent run IDs, only mode varies, scope/timeouts/run-as recorded | NOT RUN |
+| Usage policy | Intended group/SP grants, existing lab workspace binding, tags on new usage | NOT RUN |
+| SQL warehouse | Existing warehouse, analyst CAN USE, support CAN VIEW, denied unauthorized access, UC checks | NOT RUN |
+| Capacity and signed billing simulations | Reproduce results; distinguish rate/quantity and capacity/access | Offline examples verified arithmetically |
+| Budget | Workspace scope, four thresholds, owner and recipients; notification if actual crossing | NOT RUN |
+| SQL anomaly alert | Test trigger/no-trigger, freshness/NULL branch, no active test schedule | NOT RUN |
+| Billing/chargeback | Both modes, price cardinality = 1, correction-aware DBUs/USD, untagged spend | PENDING after runs |
+| Audit/governance | Scoped events, effective ACL evidence, no privileged change | NOT RUN |
+| AI and network controls | Reviewed design, no endpoint/network change | DESIGN ONLY |
 
-For each executed check record timestamp, test persona (generic label), expected/observed result, screenshot or redacted run ID, PASS/FAIL/NOT RUN. Never commit account IDs, actual group identifiers, token values, network ranges or sensitive query text.
+Record: ticket, test persona alias, UTC timestamp, expected/observed, outcome PASS/FAIL/NOT RUN/DEFERRED/PENDING, evidence ID (redacted), affected resource alias, owner, rollback and next checkpoint. Never commit actual identifiers, personal emails, IPs, tokens, sensitive queries or raw outputs. A successful configuration save is only one evidence layer; test behavior and later telemetry independently.
 
-Stop lab clusters/warehouses, cancel only lab jobs if needed, remove lab-only ACLs/policies when no longer required after checking dependencies, and confirm no unexpected running compute. Do not remove existing non-lab resources or simulated finance catalogs. Verify delayed billing later.
+Cleanup: disable/delete only the unscheduled lab job or temporary alert metadata you created after evidence collection; remove only lab-specific policy/budget assignments or objects after checking dependencies and approval. Restore original isolated warehouse ACL/tags if changed; stop only a lab warehouse that you started and own. Do not delete catalogs, shared policy or default groups, alter production job identities, provision cloud resources, or make actual network changes. Check no unintended schedules/runs remain, and revisit billing after ingestion. When in doubt leave resource unchanged and hand over to owner.
 
 ## 10. Architect interview checkpoint
 
-1. Why does granting CAN USE on a compute policy not grant SELECT on a table?
-2. Why is removing Unrestricted cluster creation insufficient by itself to control all compute?
-3. When would you select Dedicated rather than Standard access mode?
-4. How do policy limits, auto-termination, serverless usage tags and budget alerts differ?
-5. How do you isolate deployment identity from job execution?
-6. How do you diagnose slow SQL: increase warehouse size or maximum clusters?
-7. How do you validate networking differently for classic and serverless?
-8. A policy is updated while clusters are running: what must you check before enforcing compliance?
+For a **platform engineer**, explain request → identity/entitlement → compute configuration → authorization → observation → ticket/rollback. Discuss architecture as the reason for each control, not as a substitute for practical administration.
+
+1. A developer can start a serverless notebook but has no classic policy; expected? Yes: these are separate compute governance surfaces.
+2. Why can't a usage policy enforce a dollar cap? It tags supported usage; budgets notify and operational owners respond.
+3. Why does a billing estimate require signed records and correct effective prices? Retractions/restatements correct quantities; invalid joins double count costs.
+4. Why confirm the runtime identity as well as the person who started a job? The run-as principal controls execution data access; trigger/edit permissions are distinct.
+5. Analyst runs SELECT 1 but payroll is denied: how do you resolve? Check effective UC grants, not warehouse size; parent USE and SELECT are separate.
+6. BI burst queue rises, query execution constant: investigate concurrency; low queue/slow single query: plan/query layout then size.
+7. Does budget threshold kill all jobs? No; separately scoped product features may differ. Escalation and approved intervention are essential.
+8. What confirms network recovery? Correct origin DNS, transport, service authentication, UC authorization and data freshness; ingress and egress are distinct.
+9. Why not test as admin? Broad privileges mask intended denials; use ordinary persona.
+10. Why compare two full run IDs with identical task/environment? Avoid unrelated runs, isolate performance-mode change; check list prices, repeat under comparable load if necessary.
+11. Why can a model endpoint rate limit not fix SQL queueing? Separate resources, permission and capacity controls.
+12. What if telemetry is late? Mark pending; retry within authorized scope, never report missing usage as zero.
 
 Next: [client connectivity and integration support](databricks-client-connectivity-runbook.md), then automation and operational acceptance in the [implementation walkthrough](enterprise-platform-implementation-walkthrough.md#lab-7--automation-and-operational-acceptance).
 
 ## Official references
 
-- AWS: [Classic compute policies](https://docs.databricks.com/aws/en/admin/clusters/policies/) · [Policy definition reference](https://docs.databricks.com/aws/en/admin/clusters/policy-definition) · [Standard access mode](https://docs.databricks.com/aws/en/compute/standard-overview) · [Classic compute](https://docs.databricks.com/aws/en/compute/use-compute/) · [Resource ACLs](https://docs.databricks.com/aws/en/security/auth/access-control/).
-- AWS: [Serverless notebook compute](https://docs.databricks.com/aws/en/compute/serverless/notebooks) · [Serverless jobs](https://docs.databricks.com/aws/en/jobs/run-serverless-jobs) · [Serverless usage policies](https://docs.databricks.com/aws/en/admin/usage/budget-policies) · [SQL warehouse creation](https://docs.databricks.com/aws/en/compute/sql-warehouse/create) · [Compute system tables](https://docs.databricks.com/aws/en/admin/system-tables/compute).
-- Azure: [Classic compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) · [Policy definition](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition) · [Runtime releases](https://learn.microsoft.com/en-us/azure/databricks/release-notes/runtime/releases) · [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) · [SQL warehouse options](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create-sql-warehouse) · [Cost system tables](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables).
+**AWS — current lab**
 
-Review current product availability and UI labels in the lab before execution.
+- [Serverless usage policies](https://docs.databricks.com/aws/en/admin/usage/budget-policies) · [Tagging](https://docs.databricks.com/aws/en/getting-started/starter-journey/cost-monitoring/tag-compute-and-jobs) · [Serverless jobs](https://docs.databricks.com/aws/en/jobs/run-serverless-jobs) · [Serverless performance modes](https://docs.databricks.com/aws/en/compute/serverless/performance-modes) · [Serverless notebooks](https://docs.databricks.com/aws/en/compute/serverless/notebooks).
+- [SQL warehouse create/manage](https://docs.databricks.com/aws/en/compute/sql-warehouse/create) · [Resource ACLs](https://docs.databricks.com/aws/en/security/auth/access-control/) · [Query history schema](https://docs.databricks.com/aws/en/admin/system-tables/query-history) · [SQL alert creation](https://docs.databricks.com/aws/en/sql/user/alerts/create).
+- [Budgets](https://docs.databricks.com/aws/en/admin/account-settings/budgets) · [Budget threshold limits](https://docs.databricks.com/aws/en/getting-started/starter-journey/cost-monitoring/budget-alerts) · [Usage schema](https://docs.databricks.com/aws/en/admin/system-tables/billing) · [Pricing schema](https://docs.databricks.com/aws/en/admin/system-tables/pricing) · [Cost queries](https://docs.databricks.com/aws/en/admin/usage/system-tables) · [Job run timelines](https://docs.databricks.com/aws/en/admin/system-tables/jobs).
+- [Audit schema](https://docs.databricks.com/aws/en/admin/system-tables/audit-logs) · [Verbose audit logs](https://docs.databricks.com/aws/en/admin/account-settings/verbose-logs) · [Workspace admin restrictions](https://docs.databricks.com/aws/en/admin/workspace-settings/restrict-workspace-admins) · [Serverless egress](https://docs.databricks.com/aws/en/security/network/serverless-network-security/network-policies) · [Security best practices](https://docs.databricks.com/aws/en/voices/security/security-best-practices-aws).
+- [Classic compute policies](https://docs.databricks.com/aws/en/admin/clusters/policies/) · [Policy definition](https://docs.databricks.com/aws/en/admin/clusters/policy-definition) · [Policy families](https://docs.databricks.com/aws/en/admin/clusters/policy-families) · [Standard access mode](https://docs.databricks.com/aws/en/compute/standard-overview) · [Pools](https://docs.databricks.com/aws/en/compute/pools) (design only).
+
+**Azure — comparison / later architecture exercise only:** [Classic compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) · [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) · [SQL warehouse options](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create-sql-warehouse) · [Cost system tables](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables). An AWS metastore cannot be attached to an Azure Databricks workspace. Same Entra identity provider does not combine cloud accounts or metadata. Keep this lab on existing AWS serverless; Azure networking, ADLS Gen2, access connector and classic compute are separate work.
+
+Review current UI, tier availability, permissions and documentation before execution. Examples are original/adapted from the user's lab simulations and training notes, not executed against the live workspace.
