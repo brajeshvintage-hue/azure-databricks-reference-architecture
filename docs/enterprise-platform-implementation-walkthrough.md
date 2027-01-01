@@ -1068,6 +1068,8 @@ For a storage credential, keep privileges restricted to the platform provisionin
 
 ### Lab 6 — Classic compute policies and serverless usage
 
+**Hands-on exercise:** [Lab 6 — Classic compute policies and serverless administration](databricks-compute-administration-lab.md) follows the existing AWS finance lab, with practical policy configuration, non-admin tests, serverless cost attribution and cleanup.
+
 #### Compute selection and access-mode administration
 
 Choose the workload's compute type first, then its security access mode (for classic clusters), then the policy and execution identity. These are separate controls.
