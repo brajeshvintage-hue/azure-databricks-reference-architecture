@@ -134,22 +134,29 @@ Standard access mode is appropriate for supported collaborative Spark workloads.
 
 #### Azure lab: exact UI configuration completed
 
-Compute > Policies > Create policy; Name `lab-finance-dev-standard`; Family Custom. In General > Advanced options select All-purpose only (uncheck Jobs and Spark Declarative Pipelines), Max compute resources per user = 1, leave Max DBUs per hour Unlimited pending measured sizing. Under Definition > Add definition, choose each field with the exact rule type/value below. The UI, JSON and Terraform tabs are different representations; inspect generated JSON before promoting.
+Compute > Policies > Create policy; Name `lab-finance-dev-standard`; Family Custom. In General > Advanced options select All-purpose only (uncheck Jobs and Spark Declarative Pipelines), Max compute resources per user = 1, leave Max DBUs per hour Unlimited pending measured sizing.
 
-| Exact field | Rule type | Value / bounds |
-|---|---|---|
-| cluster_type | Fixed | all-purpose (General) |
-| spark_version | Fixed | auto:latest-lts (resolved to Databricks Runtime 18 LTS during lab; does not automatically upgrade running clusters) |
-| data_security_mode | Fixed | DATA_SECURITY_MODE_STANDARD |
-| node_type_id | Fixed | Standard_D4ds_v5 |
-| driver_node_type_id | Fixed | Standard_D4ds_v5 |
-| autoscale.min_workers | Fixed | 1 |
-| autoscale.max_workers | Range | min 1, max 2, default 2 |
-| num_workers | Forbidden | Disallow fixed worker-count path |
-| autotermination_minutes | Fixed | 15 |
-| custom_tags.bu | Fixed | finance |
-| custom_tags.env | Fixed | dev |
-| custom_tags.application | Fixed | compute-lab |
+**How to find a property:** in Definition > Add definition, look for the human-readable setting in the Name/attribute selector (not the rule type). The table below pairs the setting's documented compute-form terminology with its exact, case-sensitive JSON attribute path. The policy editor picker can use different wording from the compute creation form or between UI versions; these display names have not been re-verified against the live picker. If a field cannot be found, use Definition > Advanced options > Custom JSON or Edit definition as JSON, rather than choosing a similar-looking attribute. Use the JSON tab to confirm the saved key and rule. The UI, JSON and Terraform tabs are different representations of the policy.
+
+| Setting name / UI search term | Exact property name (JSON) | Rule type | Value / bounds |
+|---|---|---|---|
+| Cluster type (General > Advanced options) | `cluster_type` | Fixed | `all-purpose` |
+| Databricks Runtime / runtime version | `spark_version` | Fixed | `auto:latest-lts` (resolved to Databricks Runtime 18 LTS during lab; does not automatically upgrade running clusters) |
+| Access mode | `data_security_mode` | Fixed | `DATA_SECURITY_MODE_STANDARD` |
+| Worker type / worker node type | `node_type_id` | Fixed | `Standard_D4ds_v5` |
+| Driver type / driver node type | `driver_node_type_id` | Fixed | `Standard_D4ds_v5` |
+| Enable autoscaling — Min / minimum workers | `autoscale.min_workers` | Fixed | 1 |
+| Enable autoscaling — Max / maximum workers | `autoscale.max_workers` | Range | min 1, max 2, default 2 |
+| Workers / fixed number of workers | `num_workers` | Forbidden | Disallow fixed worker-count path |
+| Automatic termination / inactivity (minutes) | `autotermination_minutes` | Fixed | 15 |
+| Tags — key `bu` | `custom_tags.bu` | Fixed | `finance` |
+| Tags — key `env` | `custom_tags.env` | Fixed | `dev` |
+| Tags — key `application` | `custom_tags.application` | Fixed | `compute-lab` |
+| Max compute resources per user (General > Advanced options) | `max_clusters_per_user` (policy resource field, not definition) | Numeric policy setting | 1 |
+| Max DBUs per hour (General > Advanced options) | `dbus_per_hour` (virtual definition attribute) | Unlimited in lab; Range with only maxValue if imposing a ceiling | Not capped in lab |
+| Libraries > Add library > PyPI > Package | `libraries[].pypi.package` (policy resource field, not definition) | Library entry | `Faker==40.76.0` |
+
+For example, select the maximum workers attribute, then Range, then minimum 1, maximum 2 and default 2. Do not confuse the display name, the property path, its rule type and its value. See [compute form settings](https://learn.microsoft.com/en-us/azure/databricks/compute/configure), [policy UI and JSON editor](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) and [supported policy paths](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition).
 
 In Tags > Add tag, set the fixed key/value pairs above (canonical lab naming; verify exact casing/keys against exported live JSON). Additional user-supplied tags are permitted unless separately constrained. Tags classify spend, not authorization. Add library > PyPI > Package `Faker==40.76.0`, Index URL empty (default PyPI), then Add. This is a verified published example version requiring Python 3.10+; verify exact saved library version from policy export and runtime compatibility. Policy libraries install automatically on startup and prevent compute-scoped library changes; this is not a blanket restriction on notebook-scoped dependencies. In regulated environments use trusted package sources, vulnerability checks, pinned dependencies and approved artifacts.
 
@@ -271,6 +278,31 @@ Use the four shipped policy families in a classic-capable workspace as a design 
 | FIN-QUANT / Power User Compute | Actuarial modeling or risk team requires ML libraries or GPU | Dedicated, approved ML LTS / node types, bounded size, hourly DBU ceiling calibrated to SKU | Exception group, expiry and cost approval; not BI report consumers |
 | FIN-BATCH / Job Compute | End-of-day ledger processing | New job cluster, job-only, bounded workers and run-as identity, SLA/timeouts at job layer | Deployment and runtime roles separately; no all-purpose launch |
 | FIN-PIPELINE / custom (Lakeflow classic pipeline) | CDC / streaming ingestion | Pipeline-only policy, approved size and runtime controls supported for pipeline compute | Pipeline owner; test supported attributes in pipeline UI, not ordinary cluster form |
+
+#### Additional policy properties — setting name, exact key, rule and value
+
+Use the section 3 mapping for runtime, node types, access mode and autoscaling in each scenario. The table below names additional properties mentioned in the finance policy designs and hardening review; these are design recommendations, not additional changes made to the lab. Confirm compatibility with the selected family, runtime and cloud before use. For settings absent from the picker, use Custom JSON. Do not apply every example to every family.
+
+| Scenario / UI setting name or search term | Exact JSON property | Rule type | Example value or action |
+|---|---|---|---|
+| Personal Compute — automatic termination | `autotermination_minutes` | Fixed | 15, hidden |
+| Personal/Shared/Power User/Job — Tags: cost_center | `custom_tags.cost_center` | Fixed | FIN-DEV / FIN-RISK / FIN-BATCH as applicable |
+| Personal Compute — Tags: team | `custom_tags.team` | Fixed | finance-engineering |
+| Personal Compute — Single node (simple form) | `is_single_node` | Fixed | true if compatible; preserve inherited family constraints |
+| Personal / Power User — access mode | `data_security_mode` | Fixed | DATA_SECURITY_MODE_DEDICATED |
+| Power User — worker type | `node_type_id` | Allowlist | Approved cloud-specific node IDs |
+| Power User — Max DBUs per hour | `dbus_per_hour` | Range | maxValue only; calculate an achievable ceiling |
+| Job Compute — cluster type | `cluster_type` | Fixed | job |
+| Job Compute — maximum workers | `autoscale.max_workers` | Range | Min 1, Max 4, Default 2 |
+| Pipeline compute — cluster type | `cluster_type` | Fixed | dlt (pipeline-only) |
+| Worker pool / driver pool | `instance_pool_id` / `driver_instance_pool_id` | Forbidden if no pools approved | No pool selection |
+| Photon | `runtime_engine` | Fixed if required | PHOTON or STANDARD |
+| Flexible worker / driver alternate node types | `worker_node_type_flexibility.alternate_node_type_ids` / `driver_node_type_flexibility.alternate_node_type_ids` | Fixed | Empty string disables alternate types if supported |
+| Init scripts — Volume destinations | `init_scripts.*.volumes.destination` | Forbidden if disallowed | Review other supported destination types separately |
+| Spark configuration (example key) | `spark_conf.spark.sql.shuffle.partitions` | Fixed if a workload requires it | Approved value as a string; not a universal default |
+| Environment variables (example key) | `spark_env_vars.ENV` | Fixed if required | dev; never put secrets in policy JSON |
+| Azure spot instances / availability | `azure_attributes.availability` | Fixed if required | ON_DEMAND_AZURE |
+| Azure on-demand node count | `azure_attributes.first_on_demand` | Fixed if required | Review driver/worker availability and spot configuration together |
 
 Example overrides, **not executed in this lab**:
 
