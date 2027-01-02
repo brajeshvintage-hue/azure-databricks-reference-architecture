@@ -163,6 +163,22 @@ The following field-level portal references are illustrative, not captured scree
 
 ### Lab 1 — Workspace provisioning
 
+
+#### Study first — workspace building blocks
+
+| Component / setting | Meaning and scope |
+|---|---|
+| Azure tenant, subscription, resource group | Directory/authorization boundary, billing and resource grouping respectively; subscription Owner is not Databricks account admin |
+| Workspace type / pricing tier / region | Selects supported architecture and features; validate hybrid/classic vs serverless-only, regional and quota constraints |
+| Control plane / classic compute plane / serverless compute plane | Databricks management services; customer-network classic compute; Databricks-managed serverless compute respectively |
+| VNet injection | Place classic compute in approved spoke with dedicated host/container subnets; not serverless networking |
+| SCC / No public IP | Classic cluster connectivity without public IPs; does not by itself establish workspace UI Private Link |
+| NSG / UDR / firewall | Traffic filtering / next-hop routing / centralized inspection and egress controls; different functions |
+| Managed resource group | Workspace-managed infrastructure; do not manually modify managed resources |
+
+Before provisioning, explain workspace SKU, subnet sizing, region, required network paths, owner, deployment identity, cost, rollback and validation. Use the current portal links below; do not use sample network addresses in enterprise deployments.
+
+
 **Current portal workflow:** [Microsoft Learn workspace creation](https://learn.microsoft.com/en-us/azure/databricks/getting-started/starter-journey/infra-setup/create-workspaces/azure/manual) documents Basics > Premium > Hybrid workspace type, then Networking > VNet > host and container subnets. The current article has written steps; an older Microsoft community deployment article supplies the networking screenshots below.
 
 
@@ -199,6 +215,23 @@ The following field-level portal references are illustrative, not captured scree
 Azure portal > Create a resource > Azure Databricks > Create. Basics: select approved subscription, resource group, region, Premium tier and workspace name. Networking: enable VNet injection, select workload VNet and delegated host/container subnets, enable secure cluster connectivity (no public IP). Select NSG rule mode consistent with the Private Link design. Review + create. Validate deployment, subnet delegation, effective routes and compute startup. Do not disable public access until private UI/API and authentication paths work.
 
 ### Lab 2 — Private endpoints and DNS
+
+
+#### Study first — private network components
+
+| Component | Purpose / differentiation |
+|---|---|
+| Front-end Private Link | Private user/client access to workspace UI/API |
+| Back-end Private Link (where configured) | Private classic compute-to-control-plane connectivity |
+| Browser authentication endpoint | Supports applicable private browser sign-in path; separate from workspace API endpoint |
+| Storage private endpoint (blob/dfs/file as needed) | Connects to a specific storage subresource; doesn't grant data permission |
+| Private DNS zone and VNet link | Resolve the right service FQDN to its private address from connected networks |
+| DNS Private Resolver inbound endpoint | Accepts DNS queries from on-premises/connected networks |
+| Outbound endpoint and forwarding ruleset | Forwards matching Azure DNS queries to approved external/on-prem DNS |
+| NSG / UDR / firewall / peering / ExpressRoute | Filtering, forwarding route, inspection, network adjacency and private WAN transport; none replaces DNS or authentication |
+
+Study ingress vs egress, source/target and DNS before designing. Test name resolution, TCP reachability, authentication and authorization separately from the actual origin; a successful DNS lookup is not proof of authorized access.
+
 
 #### Azure DNS Private Resolver — official portal screenshots
 
@@ -284,6 +317,22 @@ Validate from enterprise client and actual compute using nslookup on original se
 
 ### Lab 3 — Account console and NCC
 
+
+#### Study first — account and serverless connectivity
+
+| Component | Scope / responsibility |
+|---|---|
+| Entra Global Administrator | Initial Azure Databricks account bootstrap when appropriate; not routine platform role |
+| Databricks account admin | Account identities, workspaces, regional governance and account configuration |
+| Workspace admin | Local workspace administration; not inherently account admin |
+| Metastore / workspace assignment | Regional governance database and its association with approved workspace(s) |
+| NCC | Azure account-level regional construct for managed serverless connectivity; workspace attachment and destination endpoint rules |
+| Endpoint request / approval / established | Databricks creates request; Azure destination owner approves; verify established and actual workload reachability |
+| Serverless network policy | Supported outbound network restrictions; not the NCC, identity grant or usage policy |
+
+Check region, workspace assignment, required subresources, DNS/connectivity and storage authorization independently. Compare classic VNet routes with managed serverless reachability. Do not assume workspace Owner has account console access.
+
+
 #### NCC private endpoint rules — verified official screenshot
 
 ![Databricks NCC private endpoint rules showing ESTABLISHED status](https://learn.microsoft.com/en-us/azure/databricks/_static/images/security/network/serverless-network-security-endpoints.png)
@@ -363,6 +412,23 @@ Official references: [Identity management](https://learn.microsoft.com/en-us/azu
 Account console > Workspaces: inspect workspace region, identity federation and metastore assignment. Security > Network connectivity configurations > Add: choose regional NCC and name; attach to same-region workspace. NCC > Private endpoint rules > Add: enter target storage resource ID and dfs/blob subresource as required. Azure storage > Networking > Private endpoint connections: approve. Verify established state and test from serverless compute. Do not confuse NCC endpoints with customer VNet endpoints.
 
 ### Lab 4 — Entra identity management, SCIM and team onboarding
+
+
+#### Study first — identity, role and access layers
+
+| Concept | Meaning / exact control examples |
+|---|---|
+| Entra SSO | Human authentication; not resource authorization |
+| AIM / SCIM | Identity provisioning approaches; AIM on-demand synchronization where supported vs SCIM provisioning connector; assess actual account settings before enabling |
+| Identity federation | Account principal assignment to workspaces, distinct from provisioning and SSO |
+| User / group / service principal | Person, membership-based access, workload identity |
+| Workspace assignment and entitlements | USER/ADMIN assignment as applicable and workload capabilities; review inherited entitlements |
+| Azure RBAC | Azure resource-plane roles and data-plane roles where applicable; not Databricks UC privileges |
+| Databricks ACL and UC grants | Resource use, job permissions and data privileges; separate checks |
+| OAuth M2M / workload identity federation | Non-human authentication; use supported federated credentials or M2M, distinguish from managed identity and storage RBAC |
+
+Study a complete joiner/mover/leaver request: group owner, approval, identity synchronization, workspace assignment, entitlement, resource permission, UC grant, effective test and offboarding. Do not test least privilege as admin.
+
 
 #### Account identity federation and team access design
 
@@ -941,6 +1007,23 @@ Use the [team onboarding guide](development-team-onboarding.md) for development,
 
 ### Lab 5 — Access Connector and Unity Catalog
 
+
+#### Study first — storage and data governance
+
+| Component | Purpose |
+|---|---|
+| Azure Access Connector / managed identity | Azure identity for approved UC storage access; distinct from human SSO |
+| Storage RBAC and ADLS private path | Cloud authorization and network connectivity; both independent of UC permission |
+| Metastore, catalog, schema, table/view/volume | Governance hierarchy, environment boundaries and data assets |
+| Storage credential / external location | Credential references authorized cloud identity; location maps a cloud path to a credential |
+| Managed vs external data | UC manages managed data lifecycle; external data remains at externally managed location |
+| USE CATALOG, USE SCHEMA, SELECT, MODIFY | Navigate parent objects, read or write authorized data; grant only necessary privileges |
+| Workspace binding | Limits which workspaces can access bound objects; does not grant data permission |
+| Governed tag, UDF, ABAC policy | Classification, filtering/masking logic, dynamic policy scope/subjects; distinct from ordinary RBAC |
+
+Read the [Lab 5A study section](databricks-unity-catalog-rbac-lab.md#0-study-first--unity-catalog-authorization) before the hands-on synthetic authorization test. Know which owner can grant each permission and compare the allowed and denied ordinary personas.
+
+
 **Databricks administration track — [Lab 5A: Unity Catalog RBAC hands-on](databricks-unity-catalog-rbac-lab.md).** Practice on an existing AWS serverless workspace using synthetic finance data, group grants, admin/non-admin verification, revocation and audit evidence. No Azure storage or network deployment is needed. Includes a cloud and compute architecture nuance section for the later Azure build.
 
 [Unity Catalog administration runbook](account-console-workspace-lifecycle.md#8-unity-catalog-administration-regional-governance-and-storage) — regional metastores, default admin privileges, environment bindings, managed storage resolution and legacy Hive migration.
@@ -1067,6 +1150,23 @@ The vendor example grants a preset; choose the narrowest approved privileges ins
 For a storage credential, keep privileges restricted to the platform provisioning group; avoid granting direct storage access to business users. ABAC masks and filters are evaluated alongside base privileges. If considering newer ABAC GRANT/DENY policies, evaluate feature maturity, runtime requirements and security review first. [CREATE POLICY reference](https://learn.microsoft.com/en-us/azure/databricks/sql/language-manual/sql-ref-syntax-ddl-create-policy).
 
 ### Lab 6 — Classic compute policies and serverless usage
+
+
+#### Study first — compute administration
+
+Start with the detailed [Lab 6 study reference](databricks-compute-administration-lab.md#0-study-first--compute-administration-concepts-and-policy-reference).
+
+| Topic | Learn before the exercise |
+|---|---|
+| Compute types | All-purpose, jobs, pools, serverless, SQL warehouse; select workload and execution plane first |
+| Classic policy components | Family, exact attribute path, value type, rule type, allowed value, resource count, tags, libraries and ACL |
+| Rule types | Fixed, forbidden, allowlist, blocklist, regex, range, unlimited; default is not enforcement |
+| Classic configuration categories | Runtime, access mode, driver/worker types, scaling, termination, pools, Spark configs, init scripts, logging and cloud-specific options |
+| Serverless usage policy | Name, workspace scope, cost tags, User/Manager; no classic VM attribute restrictions |
+| Separate controls | UC privileges, job ACL and run-as, network policy/NCC, warehouse sizing/ACL, budgets and billing system tables |
+
+For every practical policy, identify the readable setting plus exact JSON key, rule type, value, owner and validation result. Use section 0 in the detailed lab as the revision sheet; actual test results stay separate.
+
 
 **Hands-on exercise:** [Lab 6 — Classic compute policies and serverless administration](databricks-compute-administration-lab.md) follows the existing AWS finance lab, with practical policy configuration, non-admin tests, serverless cost attribution and cleanup.
 
@@ -1865,9 +1965,41 @@ Official sources: [Databricks cost management controls](https://learn.microsoft.
 
 ### Lab 6A — Client connectivity and integration support
 
+
+#### Study first — integration building blocks
+
+| Concept | Meaning |
+|---|---|
+| Server hostname and HTTP path | Identify workspace endpoint and target SQL warehouse/compute API route |
+| JDBC/ODBC, SQL REST, SDK | Driver- or API-based methods used by approved clients |
+| OAuth U2M / M2M | Interactive user sign-in / non-human identity authentication |
+| Ingress private link vs outbound data connectivity | Client-to-workspace and compute-to-source are distinct paths |
+| Warehouse CAN USE and UC grants | Execution permission and data authorization separately |
+| Import vs DirectQuery | Refreshes cached semantic model vs on-demand queries; identity and network may differ |
+| CloudFetch | Result delivery path that can introduce additional network dependencies |
+
+For each request identify source client, runtime identity, route/DNS, endpoint, connector, required permissions, result path and monitoring. See the [client study section](databricks-client-connectivity-runbook.md#0-study-first--client-connectivity-concepts).
+
+
 [Open the Databricks client connectivity runbook](databricks-client-connectivity-runbook.md) for architecture diagrams, Power BI, Tableau, JDBC/ODBC, Python, dbt, SQL REST, ADF job invocation and external data connectivity. The request-to-closure procedure includes private network paths, SCIM/UC permissions, hostname and HTTP path handoff, CloudFetch, service identities and troubleshooting. Official Power BI connection screenshots are included.
 
 ### Lab 7 — Automation and operational acceptance
+
+
+#### Study first — deployment and support controls
+
+| Component | Meaning / practical verification |
+|---|---|
+| AzureRM and Databricks providers | Separate cloud and account/workspace IaC scopes; authenticate to each approved target |
+| Terraform module / state / plan | Reusable infrastructure definition, managed-resource mapping, proposed changes; secure remote state and review drift |
+| Workload federation / deployment principal | CI/CD access without long-lived secrets where supported; scope to target environment |
+| Diagnostics / Azure Monitor / Log Analytics | Collect resource/platform telemetry; select supported categories and retention |
+| Databricks system tables | Audit, billing, jobs and query evidence; authorize and scope queries |
+| Budget / alert / incident | Cost visibility, condition notification, accountable response; not identical to permissions or automatic stop |
+| Acceptance / rollback | Positive and negative tests, approved evidence, restore prior configuration without breaking dependencies |
+
+Explain the release sequence: validate → plan → approval → apply → identity/network/data/compute checks → monitoring evidence → handover. No apply or infrastructure provisioning without approval.
+
 
 [Monitoring configuration and official portal walkthroughs](07-operations.md#monitoring-implementation-official-portal-walkthroughs): Azure diagnostics, Log Analytics, networking, ADF, jobs, classic/serverless compute, SQL warehouses, audit and alert setup.
 
