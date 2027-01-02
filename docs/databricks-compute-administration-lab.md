@@ -6,6 +6,134 @@
 
 **Status (2027-01-01):** Azure classic policy configuration and non-admin UI enforcement PASS; cluster runtime, library installation, and final termination verification PENDING (Azure vCPU quota warning). Classic ACL and job exercises remain deferred; AWS serverless procedures prepared, live execution and acceptance checks pending. Lab 5A concepts were reviewed; its remaining live authorization evidence is not a prerequisite for policy design. Run any data-access tests only after the relevant grants have been verified.
 
+
+## 0. Study first — compute administration concepts and policy reference
+
+**Learning goals:** distinguish compute types, understand classic access modes, identify policy components and exact attribute paths, select a rule type, and explain which controls are available for serverless. Study this section before opening the policy editor; the hands-on steps and observed evidence remain in sections 2–9. These descriptions are a conceptual reference, not new changes to a workspace.
+
+### 0.1 Compute types and components
+
+| Resource | Where it runs / who manages capacity | Components and administration | Good fit |
+|---|---|---|---|
+| Classic all-purpose | Azure customer subscription / VNet when injected, or corresponding customer-cloud environment; Databricks orchestrates | Driver, workers, DBR, access mode, VM types, scaling, idle termination, classic policy and ACL | Interactive custom workloads |
+| Classic jobs compute | Customer-cloud classic plane | New job cluster or shared job cluster within a job, policy, task dependencies, run-as, timeout and retries | Scheduled workloads with classic dependencies |
+| Instance pool | Customer-cloud classic plane | Warm instances for driver/workers, min idle, max capacity, idle termination; pool ACL | Reduce startup latency if justified |
+| Serverless notebooks / jobs / pipelines | Databricks-managed compute plane | Managed runtime and scaling, supported environment/dependencies, usage policy, workload permission, run-as, UC and supported network controls | Supported notebooks, ETL and pipelines without VM administration |
+| SQL warehouse | Serverless warehouse in managed plane; Pro / Classic in classic plane | Warehouse type, size, cluster scaling, auto-stop, ACL, tags | SQL, BI, dashboards |
+| Model serving | Managed serving surface | Endpoint, served entities, workload sizing/configuration, endpoint ACL, gateway limits and billing | Inference; design only in this lab |
+
+Driver coordinates Spark; worker nodes execute distributed tasks. DBR defines the classic Spark/runtime distribution. Standard and Dedicated are **access modes**, not separate compute products or policy families. Standard supports isolated multi-user execution with individual UC permissions; Dedicated assigns compute to a user or supported group and can support specialized workloads. Auto chooses an appropriate mode based on the configuration. Restrict legacy modes for enterprise use; check supported functionality and runtime. A single-node cluster has no separate workers.
+
+### 0.2 Classic policy anatomy — understand what you are configuring
+
+| Component | Meaning | Example / exact field |
+|---|---|---|
+| Policy name and description | Identify the policy and owner/purpose | Name: `lab-finance-dev-standard`; description |
+| Family | Optional inherited template; inspect effective settings | Personal Compute, Shared Compute, Power User Compute, Job Compute; Custom without inherited family |
+| Definition | JSON map of attribute paths to restrictions | `spark_version` → fixed approved LTS |
+| Attribute name | Exact case-sensitive Clusters API path or virtual attribute | `autoscale.max_workers` |
+| Attribute value type | Data type of value, independent from rule type | Integer for workers, string for runtime, boolean for single node |
+| Rule type | How the attribute is constrained | `fixed`, `range`, etc. (below) |
+| Value / range / list / pattern | Actual permitted configuration | 1–2 workers |
+| Resource count | Policy-level limit per user, not worker count | `max_clusters_per_user` |
+| Libraries | Policy-managed compute-scoped packages, separate resource field | `libraries[].pypi.package` |
+| Tags | Billing classification, not permissions | `custom_tags.cost_center` |
+| Permissions | Who may select or administer the policy; not definition JSON | CAN USE, appropriate admin/owner |
+| Compliance | Whether existing compute meets current rules | Review all-purpose/jobs compliance before controlled enforcement |
+
+Policy families and rule types are different concepts. The policy editor's readable selector label is not necessarily the JSON path. Use the exact mapping in section 3 and inspect the generated definition. A custom classic policy is workspace-scoped; a serverless usage policy is a different account-level object.
+
+### 0.3 Rule types — seven choices
+
+| UI rule / JSON type | Meaning | Required rule fields / example |
+|---|---|---|
+| Fixed / `fixed` | Admin selects one value; user cannot change it | `value`: 15 for auto-termination; optional `hidden` |
+| Forbidden / `forbidden` | Optional attribute cannot be set | No value required; prohibit unapproved pool use |
+| Allowlist / `allowlist` | Only enumerated values permitted | `values`: approved node types |
+| Blocklist / `blocklist` | Specific exact values excluded; others not necessarily safe | `values`: disallowed runtime IDs |
+| Regex / `regex` | String must match pattern | `pattern`: anchored naming rule |
+| Range / `range` | Numeric bounds, one or both permitted where supported | `minValue`: 1, `maxValue`: 2 |
+| Unlimited / `unlimited` | Does not constrain value | Optional default only; not a guardrail |
+
+For limiting rule types, supported `defaultValue` and `isOptional` specify a suggested initial value and optionality; default does not lock a value. Fixed rules can hide settings; hiding is not an independent security measure. Some paths support only a subset of rule types; `dbus_per_hour` uses a range with only a maximum. Only one rule per attribute. Unspecified attributes remain ungoverned; family defaults may still apply. For API cluster creation, explicitly supply required values or use supported policy-default application; do not assume all UI defaults are applied automatically.
+
+Example: `{"autoscale.max_workers":{"type":"range","minValue":1,"maxValue":2,"defaultValue":2}}`. The property is max workers; its value type is number; its rule type is range; its bound is 2. It does not prevent choosing a higher fixed count through `num_workers` unless you regulate that path too.
+
+### 0.4 Classic attribute categories — know what each controls
+
+This is a curated administrator reference for all categories used in the lab and common hardening decisions, not an exhaustive Clusters API listing. See section 3 for the actual lab values, exact field mapping and finance designs. Labels describe the configuration/search terms, not guaranteed verbatim policy picker strings.
+
+| Category / setting | Exact policy attribute path | Value type | What it governs |
+|---|---|---|---|
+| Workload / cluster type | `cluster_type` | string (virtual) | `all-purpose`, `job`, `dlt` |
+| Workload clients | `workload_type.clients.notebooks`, `workload_type.clients.jobs` | boolean | Permitted notebook/job use; configure both per UI requirements |
+| Runtime | `spark_version` | string | Approved classic runtime; dynamic aliases or pinned ID |
+| ML runtime | `use_ml_runtime` | boolean | ML selection where simple form supports it |
+| Photon | `runtime_engine` | string | PHOTON / STANDARD |
+| Access mode | `data_security_mode` | string | Standard, Dedicated, Auto; supported API values |
+| Dedicated assignment | `single_user_name` | string | Approved principal or supported group; combine with access mode |
+| Worker VM type | `node_type_id` | string | Worker infrastructure size |
+| Driver VM type | `driver_node_type_id` | string | Driver infrastructure size |
+| Autoscale min/max | `autoscale.min_workers`, `autoscale.max_workers` | number | Lower/upper worker count |
+| Fixed workers | `num_workers` | number | Alternative to autoscaling |
+| Single node | `is_single_node` | boolean | Single-node setting in simple form |
+| Pools | `instance_pool_id`, `driver_instance_pool_id` | string | Approved pool IDs; forbid if not used |
+| Alternate nodes | `worker_node_type_flexibility.alternate_node_type_ids`, `driver_node_type_flexibility.alternate_node_type_ids` | string | Fixed comma-separated allowed alternates or empty string; if supported |
+| Idle termination | `autotermination_minutes` | number | Minutes of inactivity; zero disables automatic termination |
+| Hourly usage | `dbus_per_hour` | number (virtual) | Maximum hourly DBUs incl. driver; not total cost |
+| Azure availability | `azure_attributes.availability` | string | On-demand or spot/fallback |
+| Azure on-demand count | `azure_attributes.first_on_demand` | number | Initial on-demand nodes, beginning with driver |
+| Azure spot price | `azure_attributes.spot_bid_max_price` | number | Spot VM bid configuration |
+| Local disk encryption | `enable_local_disk_encryption` | boolean | Encryption of locally attached disks |
+| Log delivery | `cluster_log_conf.type`, `cluster_log_conf.path` | string | Approved compute-log destination |
+| Spark config | `spark_conf.<configuration-key>` | string | Specific Spark configuration, not arbitrary secret values |
+| Environment variable | `spark_env_vars.<name>` | string | Approved non-secret variables |
+| Initialization | `init_scripts.*.volumes.destination` (and other supported destination paths) | string | Restrict approved initialization sources; indexed vs wildcard rules differ |
+| Custom tags | `custom_tags.<tag-key>` | string | Cost attribution |
+| Name | `cluster_name` | string | Optional naming convention |
+
+Use the [official policy reference](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition) to verify types, path support and compatible rules, particularly cloud-specific and array attributes. A production policy should be based on approved workload requirements rather than copying every restriction from a tutorial.
+
+### 0.5 Serverless policies and controls — not classic policy attributes
+
+Serverless does not expose a classic VM/DBR/pool configuration. The **serverless usage policy** is an attribution object, not a classic policy definition. It does not take a fixed/forbidden/range JSON cluster-rule map. Current feature availability and UI may differ by workspace/cloud.
+
+| Component / setting | Surface | Meaning / example |
+|---|---|---|
+| Policy name | Workspace Settings > Compute > Serverless usage policies > Manage | `lab-finance-dev-serverless` |
+| Workspaces | Usage policy creation/edit | Explicitly scope to lab workspace; blank may mean account-wide |
+| Custom tags | Usage policy creation/edit | `team=finance-engineering`, `cost_center=FIN-DEV`; appear on supported new usage |
+| User permission | Usage policy Permissions | Select policy for supported workload |
+| Manager permission | Usage policy Permissions | Use and administer policy and grants |
+| Environment version/base environment and dependencies | Notebook Environment / job task configuration | Supported client Python/package environment, not a classic DBR or VM pin |
+| Run as | Job details | Execution identity; separate from trigger identity |
+| Performance optimized | Job details where available | Standard vs optimized execution, compare actual DBUs and duration |
+| Timeout, retries, max concurrent runs | Job/task configuration | Operational guardrails, not usage-policy attributes |
+| Data access | Catalog Explorer / UC SQL | USE CATALOG, USE SCHEMA, SELECT and other scoped privileges |
+| Network reachability | Account console NCC (Azure) / supported private connectivity | Private path from managed compute plane to destinations |
+| Serverless network policy | Account security | Restrict supported outbound traffic; separate from cost tags and ingress |
+| Budget | Account Usage > Budgets | Spend scope, tags, USD thresholds and recipients; general alerts not a hard stop |
+| SQL warehouse | SQL Warehouses | Type, size, min/max clusters, auto-stop, ACL, tags configured separately |
+
+**Example:** Finance uses its own serverless usage policy with FIN-DEV tags and an analyst group, a job runs as an approved principal, UC grants permit only authorized finance objects, and a budget alerts FinOps. A usage-policy grant does not grant data access, guarantee serverless entitlement, or limit runtime/DBUs. AWS usage policies are currently documented as preview; verify eligibility and permission requirements. SQL warehouse tagging is handled separately. Serverless compute limitations include classical policy definitions, pools and cluster-scoped init scripts/libraries; choose supported environment dependencies instead.
+
+References: [AWS serverless usage policies](https://docs.databricks.com/aws/en/admin/usage/budget-policies), [Azure serverless limitations](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/limitations), [serverless environments](https://learn.microsoft.com/en-us/azure/databricks/compute/serverless/dependencies), [SQL warehouses](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create), [budgets](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets).
+
+### 0.6 Study checkpoint — select the right control
+
+| Request | Correct control | Practical exercise |
+|---|---|---|
+| Enforce two workers and approved LTS | Classic policy attributes; also forbid fixed-worker bypass | 6.A, section 3 |
+| Isolate users on shared classic compute | Standard mode + appropriate ACL + UC | 6.B, section 4 (deferred) |
+| Restrict production job editing and execution identity | Job ACL and Run as | 6.C, section 5 (deferred) / 6.D, section 6 |
+| Tag serverless spending to finance | Usage policy workspace scope, tags and User grant | 6.D, section 6 |
+| Permit analyst SQL but not payroll | Warehouse CAN USE + appropriate UC grants; verify denial | 6.E, section 7 |
+| Alert on $100 spend | Account budget, not a usage-policy limit | 6.F, section 8 |
+| Block unapproved egress from managed compute | Applicable serverless network policy; NCC provides Azure connectivity, not a blanket firewall | 6.F, section 8 (design only) |
+
+Before the lab, explain each control's scope, admin owner, affected identity, UI location, exact key if applicable, expected denial, cost impact and rollback. Keep live execution and evidence status separate from conceptual knowledge.
+
+
 ## 1. Enterprise support request
 
 Finance development engineers need interactive Spark compute; finance analysts need SQL; a finance processing job needs a stable non-human execution identity. As platform administrator, design a controlled compute service with an approved runtime, bounded capacity, individual data authorization, cost attribution and an operational support model.
