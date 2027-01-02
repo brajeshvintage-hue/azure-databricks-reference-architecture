@@ -4,6 +4,28 @@ Platform engineering runbook — reference implementation for DEV, QA and PROD. 
 
 [Implementation walkthrough](enterprise-platform-implementation-walkthrough.md) · [Network paths](../architectures/02-network-paths.md) · [Identity](../architectures/03-identity.md) · [Serverless/NCC](../architectures/03-unity-serverless.md) · [Operations](../architectures/07-operations.md)
 
+
+## 0. Study first — client connectivity concepts
+
+| Component / setting | Meaning | What to inspect |
+|---|---|---|
+| Server hostname | Workspace service endpoint | Warehouse Connection details |
+| HTTP path | Identifies target warehouse or supported compute route | Copy exactly from Connection details, not guessed from workspace URL |
+| JDBC / ODBC | SQL driver interfaces | Supported Databricks driver, connector and TLS |
+| SQL Statement Execution API / SDK | Programmatic execution and orchestration | Workspace URL, appropriate API, warehouse and identity |
+| OAuth U2M | Interactive user authentication | User identity and approved consent |
+| OAuth M2M | Service principal authentication | Scoped workload identity, approved credential/federation mechanism |
+| Workspace assignment / SQL access | Workspace authorization and entitlement where required | Intended account group and effective access |
+| Warehouse permission | Authorization to use/manage SQL compute | CAN USE vs CAN VIEW, CAN MONITOR and CAN MANAGE |
+| Unity Catalog privileges | Data permissions independent of warehouse ACL | USE CATALOG, USE SCHEMA, SELECT as applicable |
+| Private endpoint, DNS, route and firewall | Client ingress path to workspace and separate egress path to data | Test from actual client/gateway or compute origin |
+| CloudFetch / result retrieval | Additional result-delivery connectivity requirements | Approved storage/service endpoint access where applicable |
+| Power BI Import / DirectQuery | Imported refresh vs query-time data access | Desktop user, service refresh or DirectQuery SSO identity; gateway if required |
+| Job invocation | Trigger a Databricks workload, not direct data query | Job permission, run-as identity and job telemetry |
+
+**Study case:** Power BI refresh fails. Identify where it runs (Desktop or Service), which identity actually executes the query, how hostname resolves, whether the gateway can reach the endpoint, what warehouse is targeted and whether UC authorizes the requested asset. Separate DNS/transport, authentication, workspace and warehouse authorization, UC access, query execution and result retrieval. A successful login alone does not prove all seven. Capture only redacted evidence and review the actual connector-specific options using the official references later in this runbook.
+
+
 ## 1. Enterprise architecture — inbound client connectivity
 
 ```mermaid
