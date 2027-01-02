@@ -10,6 +10,38 @@ Process a financial analytics access request from intake through provisioning, l
 
 **Status:** lab instructions prepared, not yet executed against a live workspace. Prerequisites reported by the lab operator: Entra AIM and SSO configured for the AWS-backed account; alternate admin can sign in; a synced ordinary user can authenticate and run `SELECT 1` after removal of an account admin-type role. Verify actual roles and entitlements again below before testing. All names in this guide are illustrative; substitute your own lab group, never a corporate group.
 
+
+## 0. Study first — Unity Catalog authorization
+
+Before the lab, identify the principal, requested data, access level, scope, approved owner, compute access, and how to verify an allow and a denial.
+
+| Component / exact privilege | Meaning | Example in the finance lab |
+|---|---|---|
+| Metastore | Regional governance container assigned to workspaces | Verify attached metastore first |
+| Catalog | Top-level data namespace and environment/business boundary | `lab_finance_dev` |
+| Schema | Organizes related objects under catalog | gold, restricted |
+| Table or view | Governed queryable asset | daily balances vs payroll |
+| Volume | Governed file data | `READ VOLUME`, `WRITE VOLUME` when required |
+| Principal | Account user, service principal or group | Finance analyst group, isolated runtime SP |
+| `USE CATALOG` | Access parent namespace; not itself table reading | Lab finance catalog |
+| `USE SCHEMA` | Access parent schema | Gold schema only if needed |
+| `SELECT` | Query authorized table/view data | Balances; not restricted payroll |
+| `MODIFY` | Data modification privilege; additional access may be necessary | Approved ETL writer, not analyst |
+| `CREATE TABLE`, `CREATE SCHEMA` | Creation privileges on appropriate parents | Approved developer or owner, not read-only analyst |
+| `BROWSE` | Discover metadata without granting underlying data read | Governed discovery |
+| Ownership / `MANAGE` | Ownership or delegated privilege administration; sensitive, not ordinary read access | Steward or delegated admin |
+| Workspace binding | Limits access from allowed workspaces | DEV versus simulated PROD |
+| Inheritance | Eligible parent grants apply to present/future children | Choose schema vs direct table grants intentionally |
+| Governed tag / UDF / ABAC | Classify, express filter/mask logic, centrally apply policy | PII masking after access is granted |
+| Storage credential / external location | Govern external cloud connectivity and access | Azure Access Connector or cloud equivalent; no new storage in lab |
+
+**RBAC versus ABAC:** RBAC gives principals appropriate privileges on securables; ABAC evaluates governed attributes to determine fine-grained row/column outcomes for authorized queries. A tag alone grants or denies nothing. Table-specific masks/filters and centralized ABAC are distinct. Warehouse CAN USE lets users execute SQL, not read every table. Azure storage RBAC and private connectivity are also separate from UC grants.
+
+**Study example:** request read-only finance balances. Verify account group and workspace access, SQL warehouse CAN USE, parent USE privileges, then narrow SELECT. Test as the ordinary user; payroll should remain denied unless another grant gives access. Revoke the lab-specific grant, re-test and record inherited access that remains. Never use a privileged admin session to prove an ordinary-user denial.
+
+References: [UC access control](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/access-control), [privilege types and valid securables](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/access-control/privileges-reference), [ABAC](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac).
+
+
 ## 1. Architecture and permission boundaries
 
 ```mermaid
