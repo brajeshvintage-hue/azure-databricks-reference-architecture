@@ -1,16 +1,16 @@
 # Lab 6 — Classic compute policies and serverless administration
 
-**Track:** Databricks platform administration | **Hands-on:** existing AWS Databricks lab workspace | **Estimated time:** 2–3 hours active study plus asynchronous billing evidence. **Execution scope:** existing AWS serverless-only workspace; no infrastructure provisioning.
+**Track:** Databricks platform administration | **Hands-on:** existing Azure hybrid-capable DEV workspace (classic policy) and existing AWS serverless-only DEV workspace (serverless exercises) | **Estimated time:** 2–3 hours active study plus asynchronous billing evidence. **Execution scope:** existing non-production workspaces only; no new infrastructure without separate authorization.
 
 [Platform implementation roadmap](enterprise-platform-implementation-walkthrough.md#lab-6--classic-compute-policies-and-serverless-usage) · [Lab 5A — Unity Catalog RBAC](databricks-unity-catalog-rbac-lab.md) · [Client connectivity — Lab 6A](databricks-client-connectivity-runbook.md)
 
-**Status:** classic hands-on DEFERRED; serverless procedures prepared, live execution and acceptance checks pending. Lab 5A concepts were reviewed; its remaining live authorization evidence is not a prerequisite for policy design. Run any data-access tests only after the relevant grants have been verified.
+**Status (2027-01-01):** Azure classic policy configuration and non-admin UI enforcement PASS; cluster runtime, library installation, and final termination verification PENDING (Azure vCPU quota warning). Classic ACL and job exercises remain deferred; AWS serverless procedures prepared, live execution and acceptance checks pending. Lab 5A concepts were reviewed; its remaining live authorization evidence is not a prerequisite for policy design. Run any data-access tests only after the relevant grants have been verified.
 
 ## 1. Enterprise support request
 
 Finance development engineers need interactive Spark compute; finance analysts need SQL; a finance processing job needs a stable non-human execution identity. As platform administrator, design a controlled compute service with an approved runtime, bounded capacity, individual data authorization, cost attribution and an operational support model.
 
-Do not create cloud accounts, workspaces, VPCs/VNets, clusters, pools, endpoints, warehouses, storage or external locations for this exercise. Reuse the existing serverless warehouse and notebook compute; policy, unscheduled job, and alert/budget configuration are optional lab-only metadata changes, subject to cost and access approval. No automatic schedules by default. Use the existing non-production lab only. The `lab_finance_dev` catalog is synthetic; `lab_finance_prod` and the older `lab_finance_prd` are simulated production catalogs, not actual production workspaces. Do not change either production catalog. Names below are lab placeholders. Creating policies does not require starting a cluster, but cluster, warehouse and serverless execution may incur charges. Review estimated cost and stop resources when finished.
+Do not create cloud accounts, workspaces, VPCs/VNets, pools, endpoints, warehouses, storage or external locations for this exercise. The existing Azure DEV workspace is used for policy metadata and UI validation; launch a lab cluster only with explicit cost and quota approval. No further provisioning was authorized by this documentation update. Reuse the existing serverless warehouse and notebook compute; policy, unscheduled job, and alert/budget configuration are optional lab-only metadata changes, subject to cost and access approval. No automatic schedules by default. Use the existing non-production lab workspaces only. The `lab_finance_dev` catalog is synthetic; `lab_finance_prod` and the older `lab_finance_prd` are simulated production catalogs, not actual production workspaces. Do not change either production catalog. Names below are lab placeholders. Creating policies does not require starting a cluster, but cluster, warehouse and serverless execution may incur charges. Review estimated cost and stop resources when finished.
 
 ### Architecture and responsibility
 
@@ -48,8 +48,49 @@ flowchart LR
 1. As workspace admin, open Compute and inspect the available compute, Policies, SQL Warehouses and, if present, Pools screens.
 2. In Settings > Identity and access, verify that the lab engineer and analyst groups are workspace members; confirm the ordinary test user is not an admin. Review effective entitlements including inherited members and groups.
 3. Inspect any existing policies, especially Personal Compute and Unrestricted; record their grants. Do not modify a global default, broad users group or shared resource without isolating the effect.
-4. The current lab workspace is AWS serverless-only. Do not try to enable classic, provision another workspace, or switch to Azure. Read sections 3–5 as design only; mark classic creation, enforcement and termination DEFERRED.
+4. For AWS serverless-only, do not attempt classic compute there; use sections 6–8. For Azure classic, use the existing Azure DEV workspace and sections 2A and 3; sections 4–5 remain design-only. Do not provision a new workspace or increase quota without separate approval.
 5. Confirm a serverless notebook and SQL warehouse are available before using them. Check current feature/region eligibility and pricing. Never assume that Azure VM SKUs are valid AWS instance types.
+
+### 2A. Azure account-admin baseline — complete before granting compute access
+
+**Scope:** Account Console > Settings, then workspace Settings. These controls were reviewed in the existing Azure DEV lab on 2027-01-01. They may affect every workspace in the tenant. In a shared account, assess dependencies, record previous values, obtain change approval, test with a non-admin identity, and roll back if necessary. Do not copy account identifiers, user names, screenshots containing IDs, or IPs into Git.
+
+#### Identity and initial account access
+
+- Azure subscription Owner is not automatically Databricks account admin. The initial account admin bootstrap uses a Microsoft Entra Global Administrator at the [Azure Databricks account console](https://accounts.azuredatabricks.net). Delegate Databricks account administration to a tightly controlled platform-admin group/principal afterward; do not routinely use the Entra Global Administrator.
+- Entra-backed SSO authenticates human users. Automatic Identity Management (AIM) syncs Entra identities on demand, is enabled by default for new accounts created after August 1, 2025, and does not require a separate customer-configured SCIM connector. Seeing only provisioned users is expected; search for an existing Entra user/group when adding a workspace principal. Workspace identity federation and account identity provisioning are distinct.
+- Azure managed identity is a separate workload-authentication concept. A UC storage credential can reference an Azure Databricks access connector whose managed identity has scoped ADLS access; this is not required for SSO. Do not provision one for this identity exercise.
+- Account Console > User management: review account admins and groups; use Entra security groups for engineering, analytics and platform admins, assign groups to the intended workspaces, and grant only necessary workspace entitlements. Review effective inherited entitlements, especially unrestricted cluster and pool creation. Do not grant account admin or workspace admin to ordinary engineers.
+
+#### Account Console > Settings > Feature enablement
+
+| Setting | Lab / recommended enterprise baseline | Purpose, impact and validation |
+|---|---|---|
+| Personal Compute | Delegate (observed); workspace permissions control access | Default access otherwise gives users an alternate compute policy. Workspace Compute > Policies > Personal Compute > Permissions: review and remove unnecessary CAN USE grants, including inherited grants, only within approved scope. Refresh non-admin session; Personal Compute disappeared in this lab. Do not delete built-in policy. |
+| Web Terminal | Default to Off (observed); enforce Off if required and available | Interactive shell access to classic compute. Default Off permits workspace exceptions; do not confuse it with enforcement. Review workspace Settings > Compute > Web terminal; approved troubleshooting only. Cluster-level DISABLE_WEB_TERMINAL=true is an additional option. |
+| Port forwarding to serverless compute | Disabled (observed) | Blocks new forwarded-port/SSH tunnel connections to serverless compute account-wide; existing sessions may remain open. Does not affect classic compute and is not a network security boundary. Notebook/serverless job usage does not ordinarily require it. |
+| Enable Admin Protection for No Isolation Shared Clusters | Enabled (observed) | Prevents automatic provisioning of privileged admin internal credentials on insecure legacy shared clusters; may affect legacy admin workloads. Also enforce user isolation at workspace level where available; new workspaces do not support No Isolation Shared. |
+| Partner-powered AI features | Enforce On (observed lab setting; synthetic data only); enterprise approval required | Enables partner-backed AI capabilities such as Genie Code/Agents. Review model provider terms, data residency, privacy and approved workspaces; enforce Off when prohibited. Some AI features become unavailable. Do not assume all AI is disabled when setting is Off. |
+| Predictive Optimization | Enabled (observed) | Automatically maintains supported UC managed tables using OPTIMIZE, VACUUM and ANALYZE; serverless compute is billable. Review Delta deleted-file retention (default 7 days), recovery, legal hold and chargeback before production adoption. Not an external-table maintenance or security control. |
+| Download files from Unity Catalog Volumes using the UI | Off recommended and discussed; confirm saved state | Reduces direct UI downloads only, not API/SDK/CLI access. Enforce least-privilege READ VOLUME, network/export controls and audit monitoring. |
+| Genie One | Enabled on screen; review account-level need independently of workspace AI | Account-level Genie One enables account-wide discovery/access to eligible shared assets; retain only for approved consumers. Turning it off does not necessarily disable workspace Genie One. |
+
+#### Account Console > Settings > Account settings
+
+| Setting | Lab / recommended baseline | Reason and validation |
+|---|---|---|
+| Account URL | Off observed; optional | Custom account URL is a prerequisite for account-only Genie One access; not itself an authentication boundary. |
+| Account-only users in Genie One | Off observed | Require workspace assignment in this lab. If enabled, AIM/SCIM-provisioned account-only users can access limited Genie One capabilities; check all-account-users shares and UC permissions. |
+| Account-scoped Discover | Off recommended; confirm saved value | Discover is limited to assets in the current workspace in new sessions. Not a replacement for workspace bindings, metadata discovery privileges (BROWSE), object ACLs or UC data privileges (SELECT). |
+| System Tables data retention | 395 days observed/default | Supported tables have configurable 30–3,650 days; beyond 395 incurs DSU storage charges. Some tables have separate retention. Longer retention does not backfill history. Archive required audit evidence to approved durable storage separately; do not assume backup or statutory compliance. |
+| Account name / managed metastore and subscription fields | Leave unchanged | Review ownership and regional requirements independently; no actual IDs in documentation. |
+| Subscription & billing / App connections | Reviewed navigation only, no change | Inventory connected apps, consent, owners, cost allocation and billing access before approving changes; review unused integrations. |
+
+#### Remaining enterprise preflight (not yet validated)
+
+Account Security: review IP/ingress access controls, serverless network policy and compliance profile; never enable deny rules without a tested administrative recovery path. Usage: budgets, owners, thresholds, chargeback. Catalog: metastore/workspace assignments, catalog bindings and UC grants. Workspace Settings: compute settings, enforced isolation, tokens/OAuth, export permissions, audit, and restricted workspace-admin privileges. Record current/desired state, owner, change ticket, effect, rollback and proof. No unobserved settings are marked implemented.
+
+Official references: [Account admin bootstrap](https://learn.microsoft.com/en-us/azure/databricks/admin/admin-concepts) · [Identity best practices](https://learn.microsoft.com/en-us/azure/databricks/administration-guide/users-groups/best-practices) · [Personal Compute](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/personal-compute) · [Web terminal](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/web-terminal) · [Serverless port forwarding](https://learn.microsoft.com/en-us/azure/databricks/admin/workspace-settings/port-forwarding-serverless) · [Admin protection](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/no-isolation-shared) · [Enforce isolation](https://learn.microsoft.com/en-us/azure/databricks/security/enforce-user-isolation) · [Partner-powered AI](https://learn.microsoft.com/en-us/azure/databricks/databricks-ai/partner-powered) · [Predictive optimization](https://learn.microsoft.com/en-us/azure/databricks/optimizations/predictive-optimization) · [Genie One](https://learn.microsoft.com/en-us/azure/databricks/genie-one/enable-genie-one) · [Account-only users](https://learn.microsoft.com/en-us/azure/databricks/genie-one/account-only-user-access) · [Discover](https://learn.microsoft.com/en-us/azure/databricks/discover/discover-page) · [System tables retention](https://learn.microsoft.com/en-us/azure/databricks/admin/system-tables/).
 
 ### Select the right compute
 
@@ -69,7 +110,7 @@ Classic AWS compute runs in the customer AWS compute environment; Azure classic 
 
 ## 3. Exercise 6.A — build a DEV classic compute policy
 
-> **DEFERRED — design reference only.** The complete procedure below describes a future classic workspace. Do not execute any create, grant, launch or cleanup step in sections 3–5 in this lab.
+> **Azure policy configuration / UI enforcement PASS (2027-01-01).** AWS classic remains unavailable. Runtime validation is pending; do not launch more compute until quota and cost are approved. Sections 4–5 are still design-only.
 
 **Request:** allow development engineers to create one bounded interactive classic cluster each, without unrestricted cluster creation.
 
@@ -79,8 +120,8 @@ Classic AWS compute runs in the customer AWS compute environment; Azure classic 
 |---|---|---|
 | Workload type | All-purpose only | Dedicated policy for jobs later |
 | Access mode | Standard | User-isolated shared execution with UC |
-| Runtime | One approved supported LTS identifier from this workspace | Repeatable dependencies and support lifecycle |
-| Driver and worker types | One suitably small approved AWS node type, or equivalent Azure SKU in an Azure lab | Prevent expensive machine selection |
+| Runtime | Azure lab: auto:latest-lts (resolved to 18 LTS); enterprise PROD: pinned tested LTS | Repeatable dependencies and support lifecycle |
+| Driver and worker types | Azure lab: Standard_D4ds_v5 for both; AWS design: approved AWS node type only | Prevent expensive machine selection |
 | Workers | Autoscale 1–2 | Bound lab capacity |
 | Auto-termination | 15 minutes | Avoid idle charges |
 | Resources per user | 1 (policy advanced setting) | Reduce concurrent cluster proliferation |
@@ -91,6 +132,69 @@ Standard access mode is appropriate for supported collaborative Spark workloads.
 
 ### Step 2 — create and configure
 
+#### Azure lab: exact UI configuration completed
+
+Compute > Policies > Create policy; Name `lab-finance-dev-standard`; Family Custom. In General > Advanced options select All-purpose only (uncheck Jobs and Spark Declarative Pipelines), Max compute resources per user = 1, leave Max DBUs per hour Unlimited pending measured sizing. Under Definition > Add definition, choose each field with the exact rule type/value below. The UI, JSON and Terraform tabs are different representations; inspect generated JSON before promoting.
+
+| Exact field | Rule type | Value / bounds |
+|---|---|---|
+| cluster_type | Fixed | all-purpose (General) |
+| spark_version | Fixed | auto:latest-lts (resolved to Databricks Runtime 18 LTS during lab; does not automatically upgrade running clusters) |
+| data_security_mode | Fixed | DATA_SECURITY_MODE_STANDARD |
+| node_type_id | Fixed | Standard_D4ds_v5 |
+| driver_node_type_id | Fixed | Standard_D4ds_v5 |
+| autoscale.min_workers | Fixed | 1 |
+| autoscale.max_workers | Range | min 1, max 2, default 2 |
+| num_workers | Forbidden | Disallow fixed worker-count path |
+| autotermination_minutes | Fixed | 15 |
+| custom_tags.bu | Fixed | finance |
+| custom_tags.env | Fixed | dev |
+| custom_tags.application | Fixed | compute-lab |
+
+In Tags > Add tag, set the fixed key/value pairs above (canonical lab naming; verify exact casing/keys against exported live JSON). Additional user-supplied tags are permitted unless separately constrained. Tags classify spend, not authorization. Add library > PyPI > Package `Faker==40.76.0`, Index URL empty (default PyPI), then Add. This is a verified published example version requiring Python 3.10+; verify exact saved library version from policy export and runtime compatibility. Policy libraries install automatically on startup and prevent compute-scoped library changes; this is not a blanket restriction on notebook-scoped dependencies. In regulated environments use trusted package sources, vulnerability checks, pinned dependencies and approved artifacts.
+
+The documented Azure policy definition to reproduce (export not captured byte-for-byte):
+
+```json
+{
+  "cluster_type": {"type":"fixed","value":"all-purpose"},
+  "spark_version": {"type":"fixed","value":"auto:latest-lts"},
+  "data_security_mode": {"type":"fixed","value":"DATA_SECURITY_MODE_STANDARD"},
+  "node_type_id": {"type":"fixed","value":"Standard_D4ds_v5"},
+  "driver_node_type_id": {"type":"fixed","value":"Standard_D4ds_v5"},
+  "autoscale.min_workers": {"type":"fixed","value":1},
+  "autoscale.max_workers": {"type":"range","minValue":1,"maxValue":2,"defaultValue":2},
+  "num_workers": {"type":"forbidden"},
+  "autotermination_minutes": {"type":"fixed","value":15},
+  "custom_tags.bu": {"type":"fixed","value":"finance"},
+  "custom_tags.env": {"type":"fixed","value":"dev"},
+  "custom_tags.application": {"type":"fixed","value":"compute-lab"}
+}
+```
+
+Max resources per user and libraries are separate policy resource fields, not cluster definition JSON. Optional `dbus_per_hour` is a virtual range attribute with a maxValue: limits hourly DBUs including driver; not a currency or total budget cap and excludes Azure VM charges. The observed cluster form estimated 4–6 DBU/hour; recheck pricing and Photon before choosing a ceiling. Do not start compute solely to estimate cost. For production, restrict ungoverned attributes such as pools, flexible alternate node types, runtime engine, init scripts, Spark settings and environment variables based on approved workload needs.
+
+#### Access mode reference (current API names and aliases)
+
+| Value | Meaning |
+|---|---|
+| DATA_SECURITY_MODE_AUTO | Selects Standard by default; selects Dedicated for ML runtime, GPU, or runtime below 14.3. |
+| DATA_SECURITY_MODE_STANDARD / USER_ISOLATION | Shared infrastructure with isolated execution and individual UC authorization; USER_ISOLATION is the older alias, not Hive-only. |
+| DATA_SECURITY_MODE_DEDICATED / SINGLE_USER | Assigned to a user or supported group; specialized functions/ML/GPU where needed. Group assignment has group identity/authorization semantics; review separately. |
+| LEGACY_PASSTHROUGH | Legacy shared credential passthrough; user Azure identity and storage permissions. |
+| LEGACY_SINGLE_USER | Legacy single-user credential passthrough. |
+| LEGACY_SINGLE_USER_STANDARD | Legacy mode without Unity Catalog or passthrough. |
+| LEGACY_TABLE_ACL | Legacy table ACL governance, commonly associated with Hive metastore. |
+| NONE | No isolation shared; insecure for multi-user enterprise environments. |
+
+Use current explicit Standard or Dedicated in new policies. Legacy modes deprecated starting DBR 15.0; credential passthrough unsupported on DBR 20+. [Cluster API access modes](https://learn.microsoft.com/azure/databricks/dev-tools/api/latest/clusters) · [Compute configuration](https://learn.microsoft.com/en-us/azure/databricks/compute/configure) · [Policy definition](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policy-definition) · [Policy libraries and permissions](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) · [Faker package](https://pypi.org/project/Faker/40.76.0/).
+
+#### Policy-as-code promotion
+
+Use Terraform tab to inspect/copy generated HCL, not as an apply operation. Save sanitized policy definition and Terraform configuration in Git; parameterize workspace provider, runtime, VM IDs, tags and target account group. Manage using workspace-scoped databricks_cluster_policy and databricks_permissions; grant CAN_USE to approved Entra groups. Import existing manually created policy into the target workspace's Terraform state before managing it; use separate states and identity authorization per environment. Run plan, review drift and approval, then deploy through CI/CD. Do not apply Terraform or commit IDs, credentials or state files during this lab. Terraform export and deployment were discussed, not executed.
+
+#### Portable design reference (AWS or other workspace)
+
 1. Compute > Policies > Create policy.
 2. Name it `lab-finance-dev-standard`. Choose a custom definition (no family) for this exercise or deliberately review a chosen family's existing rules.
 3. Under Advanced options, set the maximum resources per user to 1. Set the cluster type and optional DBU/h ceiling consistently with the JSON.
@@ -100,7 +204,7 @@ Standard access mode is appropriate for supported collaborative Spark workloads.
 ```json
 {
   "cluster_type": {"type":"fixed","value":"all-purpose"},
-  "data_security_mode": {"type":"fixed","value":"USER_ISOLATION"},
+  "data_security_mode": {"type":"fixed","value":"DATA_SECURITY_MODE_STANDARD"},
   "spark_version": {"type":"fixed","value":"<approved-runtime-id>"},
   "node_type_id": {"type":"fixed","value":"<approved-node-type-id>"},
   "driver_node_type_id": {"type":"fixed","value":"<approved-node-type-id>"},
@@ -135,7 +239,7 @@ This is a lab policy baseline, not a hardened production policy. For the final e
 | Analyst without policy grant attempts classic creation | Lab policy unavailable, unless another independently granted policy allows compute |
 | Attach to another user's compute | Requires appropriate cluster ACL |
 
-Use UI inspection first; do not launch a second cluster just to demonstrate denial. In a future approved classic workspace only, create one cluster, attach an isolated lab notebook and run a small test:
+Use UI inspection first; do not launch a second cluster just to demonstrate denial. In the Azure DEV lab a cluster create request was submitted, then termination was requested; current workers = 0 and the form warned estimated available vCPUs = 0 versus 12 requested at maximum (driver plus two 4-vCPU workers). Do not infer a successful start, zero charges, or completed termination from that screen. Confirm terminal state, event log and billing later. Only after separately approved quota/cost, attach an isolated lab notebook and run a small test:
 
 ```python
 spark.sql("SELECT current_user() AS executed_by, 1 AS health_check").show()
@@ -143,12 +247,22 @@ spark.sql("SELECT current_user() AS executed_by, 1 AS health_check").show()
 
 Capture policy name, selected runtime, access mode, autoscale bounds, effective principal and redacted result. Stop the cluster from Compute after testing; auto-termination is a backup safeguard, not a substitute for cleanup.
 
+Optional library check (not run; only after approved startup):
+
+```python
+from importlib.metadata import version
+from faker import Faker
+print(version("Faker"))
+fake = Faker()
+display(spark.createDataFrame([(fake.name(), fake.city()) for _ in range(3)], ["synthetic_name", "synthetic_city"]))
+```
+
 **Lifecycle:** changing policy rules does not necessarily update existing compute automatically. Review compliance and plan enforcement/restart; reducing the resource-count limit does not automatically terminate existing resources. Deleting a policy does not automatically terminate its governed clusters.
 
 
 ### Additional bank/finance classic policy designs (offline)
 
-Use the four shipped policy families when the future classic workspace exists. In Compute > Policies > Create policy, select the family, inspect inherited settings, edit the overrides JSON, set resource count in Advanced options, save, grant CAN USE only to the indicated account group, and validate with a non-admin. The examples below are **family overrides**, not complete cluster configurations. Replace runtime and node placeholders with the supported cloud-specific IDs; preserve and review the family's required settings. Never remove or replace a shared existing policy by name.
+Use the four shipped policy families in a classic-capable workspace as a design reference; these additional family exercises have not been executed. In Compute > Policies > Create policy, select the family, inspect inherited settings, edit the overrides JSON, set resource count in Advanced options, save, grant CAN USE only to the indicated account group, and validate with a non-admin. The examples below are **family overrides**, not complete cluster configurations. Replace runtime and node placeholders with the supported cloud-specific IDs; preserve and review the family's required settings. Never remove or replace a shared existing policy by name.
 
 | Policy / family | Enterprise request | Control and rationale | Intended users / acceptance |
 |---|---|---|---|
@@ -158,7 +272,7 @@ Use the four shipped policy families when the future classic workspace exists. I
 | FIN-BATCH / Job Compute | End-of-day ledger processing | New job cluster, job-only, bounded workers and run-as identity, SLA/timeouts at job layer | Deployment and runtime roles separately; no all-purpose launch |
 | FIN-PIPELINE / custom (Lakeflow classic pipeline) | CDC / streaming ingestion | Pipeline-only policy, approved size and runtime controls supported for pipeline compute | Pipeline owner; test supported attributes in pipeline UI, not ordinary cluster form |
 
-Example overrides, **not to execute now**:
+Example overrides, **not executed in this lab**:
 
 ```json
 {
@@ -172,7 +286,7 @@ Apply to Personal Compute while preserving single-node/dedicated constraints. Se
 ```json
 {
   "cluster_type": {"type":"fixed","value":"all-purpose"},
-  "data_security_mode": {"type":"fixed","value":"SINGLE_USER"},
+  "data_security_mode": {"type":"fixed","value":"DATA_SECURITY_MODE_DEDICATED"},
   "spark_version": {"type":"fixed","value":"<approved-ml-lts-id>"},
   "node_type_id": {"type":"allowlist","values":["<approved-node-id>"],"defaultValue":"<approved-node-id>"},
   "autotermination_minutes": {"type":"fixed","value":20},
@@ -693,8 +807,13 @@ No rows may simply mean no serving usage. Keep each unit separate. No AI endpoin
 
 | Control / exercise | Expected evidence | Status at authoring |
 |---|---|---|
-| Preflight | Existing AWS serverless-only workspace; no new infra | Confirm locally |
-| Classic policy families, ACLs, pools | Reviewed design, no launch or provisioning | DEFERRED |
+| Preflight | Existing Azure DEV classic-capable and AWS serverless-only workspaces; no new infrastructure requested by this update | Azure access confirmed; AWS independent |
+| Azure account admin baseline | AIM/SSO, feature enablement and account settings reviewed; non-admin login | REVIEWED; see 2A for observed vs recommended settings |
+| Azure classic policy creation | Custom lab-finance-dev-standard created, CAN USE granted in isolated lab | PASS (UI); production dedicated engineering group still recommended |
+| Non-admin policy enforcement | Only custom policy visible after Personal Compute restriction; max worker 5 rejected; runtime, node type, termination and fixed tags locked | PASS (UI) |
+| Classic resource per-user limit; ACL; runtime / library | Second-cluster denial, cross-user attachment and UC authorization, actual Spark and Faker execution | NOT RUN; quota warning: 0 available / 12 requested |
+| Azure classic cleanup | Termination request submitted; current workers 0; verify final status/event log/billing | PENDING |
+| Additional classic policy families, ACLs, pools and jobs | Reviewed design; no additional provisioning | DEFERRED |
 | Identity & notebook | Non-admin current_user, intended entitlement and policy assignment | NOT RUN |
 | Serverless job | Two successful equivalent run IDs, only mode varies, scope/timeouts/run-as recorded | NOT RUN |
 | Usage policy | Intended group/SP grants, existing lab workspace binding, tags on new usage | NOT RUN |
@@ -739,6 +858,6 @@ Next: [client connectivity and integration support](databricks-client-connectivi
 - [Audit schema](https://docs.databricks.com/aws/en/admin/system-tables/audit-logs) · [Verbose audit logs](https://docs.databricks.com/aws/en/admin/account-settings/verbose-logs) · [Workspace admin restrictions](https://docs.databricks.com/aws/en/admin/workspace-settings/restrict-workspace-admins) · [Serverless egress](https://docs.databricks.com/aws/en/security/network/serverless-network-security/network-policies) · [Security best practices](https://docs.databricks.com/aws/en/voices/security/security-best-practices-aws).
 - [Classic compute policies](https://docs.databricks.com/aws/en/admin/clusters/policies/) · [Policy definition](https://docs.databricks.com/aws/en/admin/clusters/policy-definition) · [Policy families](https://docs.databricks.com/aws/en/admin/clusters/policy-families) · [Standard access mode](https://docs.databricks.com/aws/en/compute/standard-overview) · [Pools](https://docs.databricks.com/aws/en/compute/pools) (design only).
 
-**Azure — comparison / later architecture exercise only:** [Classic compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) · [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) · [SQL warehouse options](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create-sql-warehouse) · [Cost system tables](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables). An AWS metastore cannot be attached to an Azure Databricks workspace. Same Entra identity provider does not combine cloud accounts or metadata. Keep this lab on existing AWS serverless; Azure networking, ADLS Gen2, access connector and classic compute are separate work.
+**Azure — existing classic DEV policy lab and comparison:** [Classic compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) · [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) · [SQL warehouse options](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create-sql-warehouse) · [Cost system tables](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/system-tables). An AWS metastore cannot be attached to an Azure Databricks workspace. Same Entra identity provider does not combine cloud accounts or metadata. Keep AWS serverless exercises on the existing AWS workspace; Azure classic policy exercise uses the existing Azure DEV workspace. Azure networking, ADLS Gen2 and access connector changes are separate work.
 
-Review current UI, tier availability, permissions and documentation before execution. Examples are original/adapted from the user's lab simulations and training notes, not executed against the live workspace.
+Review current UI, tier availability, permissions and documentation before execution. Examples are original/adapted from the user's lab simulations and training notes; Azure UI policy creation and selected enforcement checks were observed, while runtime and remaining exercises are unverified.
